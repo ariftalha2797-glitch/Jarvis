@@ -108,7 +108,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .put("systemInstruction", JSONObject().put("parts",
                         JSONArray().put(JSONObject().put("text", system))))
                     .put("contents", history)
-                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent")
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent")
                     .openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
                     c.connectTimeout = 15000
