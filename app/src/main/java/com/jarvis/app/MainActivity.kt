@@ -28,28 +28,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var keyBox: EditText
     private val history = JSONArray()
     private var chatMode = false
-    
-private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
-    "Kullanıcıya efendim diye hitap et. Cevapların kısa olsun. " +
-    "Alarm için: " +
+    private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
+    "Kullanıcıya efendim diye hitap et. Cevapların kısa olsun, liste ve başlık kullanma. " +
+    "Kullanıcı aşağıdaki işlerden birini isterse SADECE ilgili JSON'u yaz, başka hiçbir şey yazma. " +
+    "Alarm (saat 24 saatlik, istenen saati yaz): " +
     "{\"action\":\"alarm\",\"hour\":7,\"minute\":30,\"say\":\"Alarmı kurdum efendim.\"} " +
-    "Zamanlayıcı için: " +
+    "Zamanlayıcı (süreyi saniye olarak yaz): " +
     "{\"action\":\"timer\",\"seconds\":600,\"say\":\"Zamanlayıcı başladı efendim.\"} " +
-    "Wi-Fi için: " +
+    "Wi-Fi ayarları: " +
     "{\"action\":\"wifi\",\"say\":\"Wi-Fi ayarlarını açıyorum efendim.\"} " +
-    "Bluetooth için: " +
+    "Bluetooth ayarları: " +
     "{\"action\":\"bluetooth\",\"say\":\"Bluetooth ayarlarını açıyorum efendim.\"} " +
-    "Ayarlar için: " +
+    "Genel ayarlar: " +
     "{\"action\":\"settings\",\"say\":\"Ayarları açıyorum efendim.\"} " +
-    "Kamera için: " +
+    "Kamera: " +
     "{\"action\":\"camera\",\"say\":\"Kamerayı açıyorum efendim.\"} " +
-    "Ses açmak için: " +
+    "Sesi artırma: " +
     "{\"action\":\"volume_up\",\"say\":\"Sesi artırıyorum efendim.\"} " +
-    "Ses kısmak için: " +
+    "Sesi kısma: " +
     "{\"action\":\"volume_down\",\"say\":\"Sesi kısıyorum efendim.\"} " +
-    "Sessize almak için: " +
+    "Sessize alma: " +
     "{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
-    "Diğer durumlarda normal, kısa cevap ver."
+    "Bunların dışındaki her durumda normal, kısa bir cevap ver."
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
