@@ -3,10 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 android {
-    namespace = "com.jarvis.app"
+    namespace = "com.boomys.jarvis.app"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.jarvis.app"
+        applicationId = "com.boomys.jarvis.app"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
