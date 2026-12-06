@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.speech.RecognitionListener
@@ -51,6 +52,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
         "Uygulama açma (sadece uygulamanın adını yaz): " +
         "{\"action\":\"open_app\",\"name\":\"YouTube\",\"say\":\"YouTube'u açıyorum efendim.\"} " +
+        "İnternette arama (Google): " +
+        "{\"action\":\"web_search\",\"query\":\"yarınki hava durumu\",\"say\":\"Aratıyorum efendim.\"} " +
+        "YouTube'da arama: " +
+        "{\"action\":\"youtube_search\",\"query\":\"sakin müzik\",\"say\":\"YouTube'da arıyorum efendim.\"} " +
+        "Haritada yer gösterme ya da yol tarifi: " +
+        "{\"action\":\"map\",\"place\":\"Kızılay Ankara\",\"say\":\"Haritada gösteriyorum efendim.\"} " +
+        "Telefon numarası tuşlama (sadece rakamları yaz, arama ekranı açılır, kişi adıyla arama yok): " +
+        "{\"action\":\"dial\",\"number\":\"05551234567\",\"say\":\"Numarayı tuşladım efendim.\"} " +
         "Bunların dışındaki her durumda normal, kısa bir cevap ver."
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -192,6 +201,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (app == null) return "$name adlı uygulamayı bulamadım efendim."
                     pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
                 }
+                "web_search" -> startActivity(
+                    Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(j.getString("query"))))
+                )
+                "youtube_search" -> startActivity(
+                    Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(j.getString("query"))))
+                )
+                "map" -> startActivity(
+                    Intent(Intent.ACTION_VIEW,
+                        Uri.parse("geo:0,0?q=" + Uri.encode(j.getString("place"))))
+                )
+                "dial" -> {
+                    val num = j.getString("number").filter { it.isDigit() || it == '+' }
+                    if (num.isEmpty()) return "Numarayı anlayamadım efendim."
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")))
+                }
                 else -> return null
             }
 
@@ -228,18 +254,3 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val resp = (if (ok) c.inputStream else c.errorStream).bufferedReader().readText()
                 if (ok) {
                     val a = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-                    history.put(msg("model", a))
-                    a
-                } else {
-                    history.remove(history.length() - 1)
-                    "Bir sorun çıktı efendim: " + resp.take(150)
-                }
-            } catch (e: Exception) {
-                history.remove(history.length() - 1)
-                "Bağlantı sorunu efendim: " + (e.message ?: "")
-            }
-            runOnUiThread { say(runAction(answer) ?: answer) }
-        }
-    }
-}
