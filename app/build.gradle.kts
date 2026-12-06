@@ -3,14 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 android {
-    namespace = "com.boomys.jarvis.app"
+    namespace = "com.boomys.jarvis"
     compileSdk = 34
+
     defaultConfig {
-        applicationId = "com.boomys.jarvis.app"
+        applicationId = "com.boomys.jarvis"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+    }
+}
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
