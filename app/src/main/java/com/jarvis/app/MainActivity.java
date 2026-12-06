@@ -67,15 +67,10 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * J.A.R.V.I.S. — kırmızı temalı Türkçe sesli asistan (native Android).
- * Kamera, mikrofon, konum, flaş, uygulama açma ve AI beyni tek Activity'de.
- */
 public class MainActivity extends Activity implements RecognitionListener {
 
     private static final String TAG = "jarvis";
 
-    // ---- renkler ----
     private static final int C_BG = 0xFF070305;
     private static final int C_RED = 0xFFFF2B3D;
     private static final int C_RED_SOFT = 0xFFFF5F6D;
@@ -83,7 +78,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int C_MUTED = 0xFFC98F97;
     private static final int C_CARD = 0xFF16070A;
 
-    // ---- AI beyni (sunucudaki Worker) ----
     private static final String AI_URL =
             "https://site-2c429ebe943e42499156764fc0b8ff73.freebuff.page/api/chat";
     private static final String AI_STATUS_URL =
@@ -109,6 +103,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private Intent recIntent;
     private boolean listening = false;
     private boolean awaitingCommand = false;
+    private boolean speakingNow = false;
     private boolean destroyed = false;
 
     private boolean voiceOn = true;
@@ -120,8 +115,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private final List<String[]> history = new ArrayList<>();
     private final List<String[]> notes = new ArrayList<>();
     private Runnable pendingAction;
-
-    /* ============================ yaşam döngüsü ============================ */
+    private Runnable ttsFallbackRunnable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -137,7 +131,6 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         buildUi();
         initTts();
-        initRecognizer();
         addBubble("Efendim, emrinizdeyim. Mikrofona dokunun ya da yazın.", false);
         setState(0);
         checkAiStatus();
@@ -146,13 +139,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     protected void onStop() {
         super.onStop();
-        // Arka plana geçildiğinde mikrofonu temiz kapat
-        if (listening || (recognizer != null)) {
-            releaseRecognizer();
-            listening = false;
-            awaitingCommand = false;
-            setState(0);
-        }
+        stopListening();
     }
 
     @Override
@@ -170,8 +157,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         super.onDestroy();
     }
-
-    /* ============================ arayüz ============================ */
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -212,7 +197,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         root.addView(chatScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // yazma alanı
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -246,7 +230,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
         root.addView(inputRow);
 
-        // kontrol satırı
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
@@ -272,6 +255,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         Button stop = smallButton("DUR");
         stop.setOnClickListener(v -> {
             stopListening();
+            speakingNow = false;
+            if (ttsFallbackRunnable != null) main.removeCallbacks(ttsFallbackRunnable);
             if (tts != null && ttsReady) {
                 try {
                     tts.stop();
@@ -388,7 +373,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                     @Override
                     public void onStart(String utteranceId) {
                         runOnUiThread(() -> {
-                            if (!destroyed) setState(3);
+                            if (!destroyed) {
+                                speakingNow = true;
+                                setState(3);
+                            }
                         });
                     }
 
@@ -396,22 +384,23 @@ public class MainActivity extends Activity implements RecognitionListener {
                     public void onDone(String utteranceId) {
                         runOnUiThread(() -> {
                             if (destroyed) return;
-                            if (wakeOn && !listening) {
-                                main.postDelayed(() -> {
-                                    if (!destroyed && wakeOn && !listening) {
-                                        startListening();
-                                    }
-                                }, 350L);
-                            } else {
-                                setState(0);
+                            speakingNow = false;
+                            if (ttsFallbackRunnable != null) {
+                                main.removeCallbacks(ttsFallbackRunnable);
                             }
+                            onSpeechFinished();
                         });
                     }
 
                     @Override
                     public void onError(String utteranceId) {
                         runOnUiThread(() -> {
-                            if (!destroyed) setState(0);
+                            if (destroyed) return;
+                            speakingNow = false;
+                            if (ttsFallbackRunnable != null) {
+                                main.removeCallbacks(ttsFallbackRunnable);
+                            }
+                            onSpeechFinished();
                         });
                     }
                 });
@@ -419,32 +408,66 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
     }
 
+    private void onSpeechFinished() {
+        if (destroyed) return;
+        if (wakeOn && !listening) {
+            main.postDelayed(() -> {
+                if (!destroyed && wakeOn && !listening && !speakingNow) {
+                    startListening();
+                }
+            }, 450L);
+        } else {
+            setState(0);
+        }
+    }
+
     private void speak(String text) {
         if (destroyed || text == null) return;
         if (subText != null) {
             subText.setText(text.length() > 120 ? text.substring(0, 117) + "…" : text);
         }
+
+        // Konuşurken mikrofonun kendi sesini algılamasını engelle
+        releaseRecognizer();
+        listening = false;
+
+        if (ttsFallbackRunnable != null) {
+            main.removeCallbacks(ttsFallbackRunnable);
+        }
+
         if (!voiceOn || !ttsReady || tts == null) {
-            if (wakeOn && !listening) {
-                main.postDelayed(() -> {
-                    if (!destroyed && wakeOn && !listening) startListening();
-                }, 400L);
-            }
+            speakingNow = false;
+            onSpeechFinished();
             return;
         }
 
-        // Kendi sesini yakalamaması için konuşma başlamadan mikrofonu kapat
-        stopListening();
+        speakingNow = true;
         setState(3);
 
         Bundle params = new Bundle();
         params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "jarvis_utt");
+        int res = TextToSpeech.ERROR;
         try {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jarvis_utt");
+            res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jarvis_utt");
         } catch (Exception e) {
             Log.w(TAG, "tts speak error", e);
-            setState(0);
         }
+
+        if (res == TextToSpeech.ERROR) {
+            speakingNow = false;
+            onSpeechFinished();
+            return;
+        }
+
+        // Bazı cihazlarda onDone tetiklenmezse durum takılı kalmasın diye güvenlik zamanlayıcısı
+        long estMs = Math.max(2500L, Math.min(15000L, 1200L + text.length() * 80L));
+        ttsFallbackRunnable = () -> {
+            if (!destroyed && speakingNow) {
+                speakingNow = false;
+                onSpeechFinished();
+            }
+        };
+        main.postDelayed(ttsFallbackRunnable, estMs);
     }
 
     private void say(String text) {
@@ -461,7 +484,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR");
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        // Sessizlik eşiklerini biraz esneterek erken kapanmayı azaltır
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
@@ -499,7 +521,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void startListening() {
-        if (destroyed) return;
+        if (destroyed || speakingNow) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 pendingAction = this::startListening;
@@ -508,7 +530,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        // Her yeni dinlemede taze SpeechRecognizer kurmak erken kapanma / kilitlenme sorunlarını önler
         initRecognizer();
         if (recognizer == null || recIntent == null) {
             say("Konuşma tanıma hazır değil efendim, yazarak komut verebilirsiniz.");
@@ -518,7 +539,11 @@ public class MainActivity extends Activity implements RecognitionListener {
         try {
             listening = true;
             setState(1);
-            if (subText != null) subText.setText("Dinliyorum efendim…");
+            if (subText != null) {
+                subText.setText(wakeOn && !awaitingCommand
+                        ? "\"Jarvis\" demenizi bekliyorum…"
+                        : "Dinliyorum efendim…");
+            }
             recognizer.startListening(recIntent);
         } catch (Exception e) {
             Log.w(TAG, "startListening error", e);
@@ -532,8 +557,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         listening = false;
         awaitingCommand = false;
         releaseRecognizer();
-        setState(0);
-        if (subText != null) subText.setText("Efendim, emrinizdeyim.");
+        if (!speakingNow) {
+            setState(0);
+            if (subText != null) subText.setText("Efendim, emrinizdeyim.");
+        }
     }
 
     private String mapSpeechError(int error) {
@@ -564,12 +591,11 @@ public class MainActivity extends Activity implements RecognitionListener {
     public void onReadyForSpeech(Bundle params) {
         listening = true;
         setState(1);
-        if (subText != null) subText.setText("Dinliyorum efendim…");
     }
 
     @Override
     public void onBeginningOfSpeech() {
-        if (subText != null) subText.setText("Ses algılandı…");
+        if (subText != null) subText.setText("Dinliyorum efendim…");
     }
 
     @Override
@@ -584,7 +610,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     public void onEndOfSpeech() {
         listening = false;
         setState(2);
-        if (subText != null) subText.setText("İşleniyor…");
+        if (subText != null) subText.setText("Algılanan ses işleniyor…");
     }
 
     @Override
@@ -601,15 +627,17 @@ public class MainActivity extends Activity implements RecognitionListener {
             return;
         }
 
-        setState(0);
-        if (subText != null) {
-            subText.setText(mapSpeechError(error));
+        if (!speakingNow) {
+            setState(0);
+            if (subText != null) {
+                subText.setText(mapSpeechError(error));
+            }
         }
 
-        if (wakeOn) {
-            long retryDelay = (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) ? 1600L : 1000L;
+        if (wakeOn && !speakingNow) {
+            long retryDelay = (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) ? 1600L : 1100L;
             main.postDelayed(() -> {
-                if (!destroyed && wakeOn && !listening) {
+                if (!destroyed && wakeOn && !listening && !speakingNow) {
                     startListening();
                 }
             }, retryDelay);
@@ -626,14 +654,19 @@ public class MainActivity extends Activity implements RecognitionListener {
                 ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 : null;
         String text = (list != null && !list.isEmpty() && list.get(0) != null) ? list.get(0).trim() : "";
+
         if (!text.isEmpty()) {
             onHeard(text);
         } else {
-            setState(0);
-            if (subText != null) subText.setText("Ses anlaşılamadı efendim.");
-            if (wakeOn && !listening) {
+            if (!speakingNow) {
+                setState(0);
+                if (subText != null) subText.setText("Ses anlaşılamadı efendim.");
+            }
+            if (wakeOn && !listening && !speakingNow) {
                 main.postDelayed(() -> {
-                    if (!destroyed && wakeOn && !listening) startListening();
+                    if (!destroyed && wakeOn && !listening && !speakingNow) {
+                        startListening();
+                    }
                 }, 900L);
             }
         }
@@ -655,10 +688,21 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void onHeard(String text) {
         if (wakeOn && !awaitingCommand) {
             String t = norm(text);
-            if (!(t.contains("jarvis") || t.contains("carvis") || t.contains("jarvıs"))) {
+            boolean hasWake = t.contains("jarvis") || t.contains("carvis") || t.contains("jarvıs");
+            if (!hasWake) {
+                if (subText != null) subText.setText("Duyuldu: \"" + text + "\" (\"Jarvis\" bekleniyor)");
                 main.postDelayed(() -> {
-                    if (!destroyed && wakeOn && !listening) startListening();
+                    if (!destroyed && wakeOn && !listening && !speakingNow) {
+                        startListening();
+                    }
                 }, 500L);
+                return;
+            }
+            // "Jarvis saat kaç" gibi tek cümlede komut da varsa doğrudan çalıştır
+            String stripped = text.replaceAll("(?iu)\\b(jarvis|carvis|jarvıs)\\b[,:\\s]*", "").trim();
+            if (!stripped.isEmpty()) {
+                awaitingCommand = false;
+                submit(stripped);
                 return;
             }
             awaitingCommand = true;
@@ -676,7 +720,11 @@ public class MainActivity extends Activity implements RecognitionListener {
         final String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) return;
         if (input != null) input.setText("");
-        stopListening();
+
+        listening = false;
+        awaitingCommand = false;
+        releaseRecognizer();
+
         addBubble(text, true);
 
         if (!runCommand(text)) {
@@ -703,7 +751,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     private boolean runCommand(String raw) {
         String t = norm(raw);
 
-        // selamlama / kimlik
         if (t.matches("^(selam|merhaba|hey|günaydın|iyi akşamlar|alo)\\b.*") || t.equals("jarvis")) {
             say("Efendim, hoş geldiniz. Emrinizdeyim.");
             return true;
@@ -717,7 +764,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // saat / tarih
         if (has(t, "saat kaç", "saati söyle") || t.equals("saat")) {
             String s = new SimpleDateFormat("HH:mm", new Locale("tr", "TR")).format(new Date());
             say("Saat " + s + " efendim.");
@@ -729,7 +775,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // pil
         if (has(t, "pil", "şarj", "batarya")) {
             Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (b == null) {
@@ -745,7 +790,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // fotoğraf / kamera
         if (has(t, "fotoğraf çek", "resim çek", "selfie", "foto çek")) {
             takePhoto();
             return true;
@@ -755,13 +799,11 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // flaş
         if (has(t, "flaş", "fener")) {
             toggleTorch();
             return true;
         }
 
-        // konum (haritada göster kontrolü uygulama açma kontrolünden önce gelmeli)
         if (has(t, "haritada göster", "haritayı aç")) {
             findLocation(true);
             return true;
@@ -771,7 +813,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // notlar
         if (has(t, "not al")) {
             String note = raw.replaceAll("(?iu).*?not\\s+al[\\s:]*", "").trim();
             if (note.isEmpty()) {
@@ -803,7 +844,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // şaka
         if (has(t, "şaka", "fıkra")) {
             String[] jokes = {
                     "Efendim, yapay zekâlar tatil yapmaz; çünkü sürekli işlem halindedir.",
@@ -814,7 +854,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // müzik / şarkı
         if (has(t, "müzik aç", "şarkı aç", "müzik çal", "şarkı çal")) {
             String track = raw.replaceAll("(?iu).*?(müzik|şarkı)\\s*(aç|çal)?\\s*", "").trim();
             openUrl(track.isEmpty()
@@ -824,7 +863,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // arama
         Matcher m = Pattern
                 .compile("(youtube'?da|youtube|google'?da|googleda|internette)\\s+(.+)",
                         Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
@@ -840,7 +878,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        // çağrı / mesaj
         Matcher num = Pattern.compile("(\\d[\\d\\s]{5,})").matcher(raw);
         String number = num.find() ? num.group(1).replaceAll("\\s+", "") : null;
         if (number != null && has(t, "ara", "telefon et")) {
@@ -862,11 +899,10 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // uygulama açma
         boolean wantsOpen = has(t, "aç", "başlat", "çalıştır", "gir");
         for (Map.Entry<String, String[]> e : APPS.entrySet()) {
             if (t.contains(e.getKey()) && (wantsOpen || t.split("\\s+").length <= 3)) {
-                String[] v = e.getValue(); // {etiket, paket, şema, web}
+                String[] v = e.getValue();
                 say(v[0] + " açılıyor efendim.");
                 launchApp(v[0], v[1], v[2], v[3]);
                 return true;
@@ -881,8 +917,6 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         return false;
     }
-
-    /* ============================ uygulama açma ============================ */
 
     private static final Map<String, String[]> APPS = new HashMap<>();
 
@@ -946,8 +980,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             say("Açacak bir uygulama bulamadım efendim.");
         }
     }
-
-    /* ============================ kamera / flaş ============================ */
 
     private void takePhoto() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1036,8 +1068,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             say("Flaşı kontrol edemedim efendim.");
         }
     }
-
-    /* ============================ konum ============================ */
 
     private void findLocation(final boolean openMaps) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1146,8 +1176,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    /* ============================ izinler ============================ */
-
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -1180,8 +1208,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    /* ============================ notlar ============================ */
-
     private void loadNotes() {
         notes.clear();
         String raw = prefs.getString("notes", "");
@@ -1200,8 +1226,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         prefs.edit().putString("notes", sb.toString()).apply();
     }
-
-    /* ============================ AI beyni ============================ */
 
     private void checkAiStatus() {
         new Thread(() -> {
@@ -1325,8 +1349,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    /* ============================ ayarlar ============================ */
-
     private void showSettings() {
         LinearLayout ll = new LinearLayout(this);
         ll.setOrientation(LinearLayout.VERTICAL);
@@ -1405,13 +1427,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                     voiceOn = voice.isChecked();
                     boolean newWake = wake.isChecked();
                     prefs.edit().putBoolean("voice", voiceOn).putBoolean("wake", newWake).apply();
-                    if (newWake != wakeOn) {
-                        wakeOn = newWake;
-                        if (wakeOn) {
-                            say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
-                        } else {
-                            stopListening();
-                        }
+                    wakeOn = newWake;
+                    if (wakeOn) {
+                        say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
+                    } else {
+                        stopListening();
                     }
                 })
                 .setNegativeButton("KAPAT", null)
