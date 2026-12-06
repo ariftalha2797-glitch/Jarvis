@@ -8,6 +8,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.widget.*
 import org.json.JSONArray
@@ -23,6 +24,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var out: TextView
     private lateinit var keyBox: EditText
     private val history = JSONArray()
+    private var chatMode = false
     private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
         "Kullanıcıya 'efendim' diye hitap et. Cevapların çok kısa olsun, " +
         "liste ve başlık kullanma, sesli okunacak."
@@ -51,7 +53,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val talk = Button(this)
         talk.text = "Konuş"
-        talk.setOnClickListener { listen() }
+        talk.setOnClickListener {
+            chatMode = !chatMode
+            talk.text = if (chatMode) "Durdur" else "Konuş"
+            if (chatMode) {
+                listen()
+            } else {
+                tts.stop()
+                rec.cancel()
+                out.text = "Dinlemeyi bıraktım efendim."
+            }
+        }
 
         out = TextView(this)
         out.textSize = 20f
@@ -69,7 +81,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onEndOfSpeech() {}
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onError(error: Int) { out.text = "Sizi duyamadım efendim. (hata $error)" }
+            override fun onError(error: Int) {
+                if (chatMode && (error == 6 || error == 7)) listen()
+                else out.text = "Sizi duyamadım efendim. (hata $error)"
+            }
             override fun onResults(results: Bundle?) {
                 val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (t != null) ask(t)
@@ -79,6 +94,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         tts.language = Locale("tr", "TR")
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onError(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (chatMode) runOnUiThread { listen() }
+            }
+        })
     }
 
     private fun listen() {
@@ -111,8 +133,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent")
                     .openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
-                    c.connectTimeout = 15000
-c.readTimeout = 40000
+                c.connectTimeout = 15000
+                c.readTimeout = 40000
                 c.setRequestProperty("Content-Type", "application/json")
                 c.setRequestProperty("x-goog-api-key", key)
                 c.doOutput = true
