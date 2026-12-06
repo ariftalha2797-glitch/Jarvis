@@ -2,9 +2,9 @@ package com.jarvis.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.content.Context
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.speech.RecognitionListener
@@ -52,7 +52,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "Uygulama açma (sadece uygulamanın adını yaz): " +
         "{\"action\":\"open_app\",\"name\":\"YouTube\",\"say\":\"YouTube'u açıyorum efendim.\"} " +
         "Bunların dışındaki her durumda normal, kısa bir cevap ver."
-    
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
@@ -140,83 +140,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "j")
     }
 
-    
-private fun runAction(a: String): String? {
-    val s = a.trim()
-        .removePrefix("```json")
-        .removePrefix("```")
-        .removeSuffix("```")
-        .trim()
-            "open_app" -> {
-                val name = j.getString("name").lowercase(Locale("tr"))
-                val pm = packageManager
-                val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                val app = pm.queryIntentActivities(launch, 0).firstOrNull {
-                    it.loadLabel(pm).toString().lowercase(Locale("tr")).contains(name)
-                }
-                if (app == null) return "$name adlı uygulamayı bulamadım efendim."
-                pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
-            }
-    if (!s.startsWith("{")) return null
-
-    return try {
-        val j = JSONObject(s)
-        val sayText = j.optString("say", "Tamamdır efendim.")
-
-        when (j.getString("action")) {
-            "alarm" -> startActivity(
-                Intent(AlarmClock.ACTION_SET_ALARM)
-                    .putExtra(AlarmClock.EXTRA_HOUR, j.getInt("hour"))
-                    .putExtra(AlarmClock.EXTRA_MINUTES, j.getInt("minute"))
-                    .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
-                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            )
-
-            "timer" -> startActivity(
-                Intent(AlarmClock.ACTION_SET_TIMER)
-                    .putExtra(AlarmClock.EXTRA_LENGTH, j.getInt("seconds"))
-                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            )
-
-            "wifi" -> startActivity(
-                Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
-            )
-
-            "bluetooth" -> startActivity(
-                Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
-            )
-
-            "settings" -> startActivity(
-                Intent(android.provider.Settings.ACTION_SETTINGS)
-            )
-
-            "camera" -> startActivity(
-                Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-            )
-            "volume_up" -> {
-    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    audio.adjustStreamVolume(
-        AudioManager.STREAM_MUSIC,
-        AudioManager.ADJUST_RAISE,
-        AudioManager.FLAG_SHOW_UI
-    )
-}
-
-"volume_down" -> {
-    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    audio.adjustStreamVolume(
-        AudioManager.STREAM_MUSIC,
-        AudioManager.ADJUST_LOWER,
-        AudioManager.FLAG_SHOW_UI
-    )
-}
-
-"mute" -> {
-    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    audio.adjustStreamVolume(
-        AudioManager.STREAM_MUSIC,
-        AudioManager.ADJUST_MUTE,
-        AudioManager.FLAG_SHOW_UI
     private fun runAction(a: String): String? {
         val s = a.trim()
             .removePrefix("```json")
