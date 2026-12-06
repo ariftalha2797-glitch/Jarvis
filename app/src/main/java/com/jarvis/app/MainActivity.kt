@@ -1,16 +1,136 @@
 package com.jarvis.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
-import android.widget.TextView
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.text.InputType
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import kotlin.concurrent.thread
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private lateinit var tts: TextToSpeech
+    private lateinit var rec: SpeechRecognizer
+    private lateinit var out: TextView
+    private lateinit var keyBox: EditText
+    private val history = JSONArray()
+    private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
+        "Kullanıcıya 'efendim' diye hitap et. Cevapların çok kısa olsun, " +
+        "liste ve başlık kullanma, sesli okunacak."
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val t = TextView(this)
-        t.text = "Hizmetinizdeyim efendim."
-        t.textSize = 24f
-        t.setPadding(48, 200, 48, 48)
-        setContentView(t)
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        tts = TextToSpeech(this, this)
+        val prefs = getSharedPreferences("j", MODE_PRIVATE)
+
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(48, 120, 48, 48)
+
+        keyBox = EditText(this)
+        keyBox.hint = "Gemini API anahtarı"
+        keyBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyBox.setText(prefs.getString("key", ""))
+
+        val save = Button(this)
+        save.text = "Anahtarı kaydet"
+        save.setOnClickListener {
+            prefs.edit().putString("key", keyBox.text.toString().trim()).apply()
+            out.text = "Kaydedildi efendim."
+        }
+
+        val talk = Button(this)
+        talk.text = "Konuş"
+        talk.setOnClickListener { listen() }
+
+        out = TextView(this)
+        out.textSize = 20f
+        out.text = "Hizmetinizdeyim efendim."
+
+        box.addView(keyBox); box.addView(save); box.addView(talk); box.addView(out)
+        setContentView(box)
+
+        rec = SpeechRecognizer.createSpeechRecognizer(this)
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onError(error: Int) { out.text = "Sizi duyamadım efendim. (hata $error)" }
+            override fun onResults(results: Bundle?) {
+                val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (t != null) ask(t)
+            }
+        })
+    }
+
+    override fun onInit(status: Int) {
+        tts.language = Locale("tr", "TR")
+    }
+
+    private fun listen() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+        out.text = "Dinliyorum efendim..."
+        rec.startListening(i)
+    }
+
+    private fun say(text: String) {
+        out.text = text
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "j")
+    }
+
+    private fun msg(role: String, text: String): JSONObject =
+        JSONObject().put("role", role)
+            .put("parts", JSONArray().put(JSONObject().put("text", text)))
+
+    private fun ask(text: String) {
+        out.text = "Siz: $text"
+        val key = getSharedPreferences("j", MODE_PRIVATE).getString("key", "") ?: ""
+        history.put(msg("user", text))
+        thread {
+            val answer = try {
+                val body = JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts",
+                        JSONArray().put(JSONObject().put("text", system))))
+                    .put("contents", history)
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+                    .openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("x-goog-api-key", key)
+                c.doOutput = true
+                c.outputStream.write(body.toString().toByteArray())
+                val ok = c.responseCode in 200..299
+                val resp = (if (ok) c.inputStream else c.errorStream).bufferedReader().readText()
+                if (ok) {
+                    val a = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                    history.put(msg("model", a))
+                    a
+                } else {
+                    history.remove(history.length() - 1)
+                    "Bir sorun çıktı efendim: " + resp.take(150)
+                }
+            } catch (e: Exception) {
+                history.remove(history.length() - 1)
+                "Bağlantı sorunu efendim: " + (e.message ?: "")
+            }
+            runOnUiThread { say(answer) }
+        }
     }
 }
