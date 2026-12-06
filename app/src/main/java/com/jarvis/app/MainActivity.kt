@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -58,13 +60,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "{\"action\":\"youtube_search\",\"query\":\"sakin müzik\",\"say\":\"YouTube'da arıyorum efendim.\"} " +
         "Haritada yer gösterme ya da yol tarifi: " +
         "{\"action\":\"map\",\"place\":\"Kızılay Ankara\",\"say\":\"Haritada gösteriyorum efendim.\"} " +
-        "Telefon numarası tuşlama (sadece rakamları yaz, arama ekranı açılır, kişi adıyla arama yok): " +
+        "Telefon numarası tuşlama (sadece rakamları yaz, arama ekranı açılır): " +
         "{\"action\":\"dial\",\"number\":\"05551234567\",\"say\":\"Numarayı tuşladım efendim.\"} " +
+        "Rehberdeki kişiyi arama (kişi adını yalın hâliyle yaz, örneğin Anneyi için Anne, Ali'yi için Ali): " +
+        "{\"action\":\"call_contact\",\"name\":\"Anne\",\"say\":\"Anneyi arıyorum efendim.\"} " +
+        "Rehberdeki kişiye mesaj hazırlama (kişi adı yalın hâlde, mesaj metnini kullanıcının söylediği gibi yaz): " +
+        "{\"action\":\"sms\",\"name\":\"Ali\",\"text\":\"Geliyorum\",\"say\":\"Mesajı hazırladım efendim, gönder tuşuna basmanız yeterli.\"} " +
         "Bunların dışındaki her durumda normal, kısa bir cevap ver."
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        requestPermissions(
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS), 1
+        )
         tts = TextToSpeech(this, this)
         val prefs = getSharedPreferences("j", MODE_PRIVATE)
 
@@ -149,6 +157,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "j")
     }
 
+    private fun findNumber(name: String): String? {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        val want = name.lowercase(Locale("tr")).trim()
+        if (want.isEmpty()) return null
+        val cur = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            ),
+            null, null, null
+        ) ?: return null
+        cur.use {
+            while (it.moveToNext()) {
+                val n = it.getString(0)?.lowercase(Locale("tr")) ?: continue
+                if (n.contains(want)) return it.getString(1)
+            }
+        }
+        return null
+    }
+
     private fun runAction(a: String): String? {
         val s = a.trim()
             .removePrefix("```json")
@@ -217,6 +246,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val num = j.getString("number").filter { it.isDigit() || it == '+' }
                     if (num.isEmpty()) return "Numarayı anlayamadım efendim."
                     startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")))
+                }
+                "call_contact" -> {
+                    val who = j.getString("name")
+                    val raw = findNumber(who)
+                        ?: return "Rehberde $who adlı kişiyi bulamadım efendim. Rehber iznini verdiniz mi?"
+                    val num = raw.filter { it.isDigit() || it == '+' }
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num")))
+                }
+                "sms" -> {
+                    val who = j.getString("name")
+                    val raw = findNumber(who)
+                        ?: return "Rehberde $who adlı kişiyi bulamadım efendim. Rehber iznini verdiniz mi?"
+                    val num = raw.filter { it.isDigit() || it == '+' }
+                    startActivity(
+                        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$num"))
+                            .putExtra("sms_body", j.optString("text", ""))
+                    )
                 }
                 else -> return null
             }
