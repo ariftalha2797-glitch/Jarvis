@@ -83,10 +83,12 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int C_MUTED = 0xFFC98F97;
     private static final int C_CARD = 0xFF16070A;
 
-    private static final String AI_URL =
-            "https://site-2c429ebe943e42499156764fc0b8ff73.freebuff.page/api/chat";
-    private static final String AI_STATUS_URL =
-            "https://site-2c429ebe943e42499156764fc0b8ff73.freebuff.page/api/status";
+    private static final String GEMINI_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+    private static final String SYSTEM_PROMPT =
+            "Sen J.A.R.V.I.S.'sin: kibar, zeki, hafif esprili, soğukkanlı bir Türkçe sesli asistansın. "
+                    + "Kullanıcıya 'efendim' diye hitap et. Cevapların kısa olsun, çünkü sesli dinleniyor. "
+                    + "Liste, başlık, yıldız ya da markdown kullanma. Önce sonucu söyle, gerekirse sonra kısaca açıkla.";
 
     private static final int REQ_MIC = 101;
     private static final int REQ_CAMERA_PERM = 102;
@@ -1378,16 +1380,13 @@ public class MainActivity extends Activity implements RecognitionListener {
         prefs.edit().putString("notes", sb.toString()).apply();
     }
 
+    /* ============================ Gemini ============================ */
+
     private void checkAiStatus() {
-        new Thread(() -> {
-            String body = httpGet(AI_STATUS_URL);
-            boolean ready = body != null && body.contains("\"ai\":true");
-            runOnUiThread(() -> {
-                if (!destroyed && !ready) {
-                    addBubble("AI beyni: bağlı değil. Sunucuya anahtar eklenince serbest sohbet açılır; komutlar şimdiden çalışıyor.", false);
-                }
-            });
-        }).start();
+        String key = BuildConfig.GEMINI_KEY;
+        if (key == null || key.trim().isEmpty()) {
+            addBubble("AI beyni: anahtar yok. Komutlar çalışıyor efendim; serbest sohbet için Gemini anahtarı gerekli.", false);
+        }
     }
 
     private void askAi(final String text) {
@@ -1401,23 +1400,25 @@ public class MainActivity extends Activity implements RecognitionListener {
             int code = -1;
             HttpURLConnection c = null;
             try {
-                JSONArray arr = new JSONArray();
+                JSONArray contents = new JSONArray();
                 for (String[] m : history) {
                     JSONObject o = new JSONObject();
-                    o.put("role", m[0]);
-                    o.put("content", m[1]);
-                    arr.put(o);
+                    o.put("role", "assistant".equals(m[0]) ? "model" : "user");
+                    o.put("parts", new JSONArray().put(new JSONObject().put("text", m[1])));
+                    contents.put(o);
                 }
                 JSONObject body = new JSONObject();
-                body.put("messages", arr);
+                body.put("contents", contents);
+                body.put("systemInstruction", new JSONObject()
+                        .put("parts", new JSONArray().put(new JSONObject().put("text", SYSTEM_PROMPT))));
 
-                c = (HttpURLConnection) new URL(AI_URL).openConnection();
+                c = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(40000);
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("x-goog-api-key", BuildConfig.GEMINI_KEY);
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
                 c.setFixedLengthStreamingMode(payload.length);
 
@@ -1430,7 +1431,12 @@ public class MainActivity extends Activity implements RecognitionListener {
                 InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
                 String resp = readAll(is);
                 if (code == 200 && resp != null && !resp.trim().isEmpty()) {
-                    reply = new JSONObject(resp).optString("reply", "");
+                    reply = new JSONObject(resp)
+                            .getJSONArray("candidates").getJSONObject(0)
+                            .getJSONObject("content").getJSONArray("parts")
+                            .getJSONObject(0).getString("text");
+                } else {
+                    Log.w(TAG, "gemini " + code + ": " + resp);
                 }
             } catch (Exception e) {
                 Log.w(TAG, "ai error", e);
@@ -1443,16 +1449,16 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             }
 
-            final String r = reply;
+            final String r = reply == null ? null : reply.replace("*", "").replace("#", "").trim();
             final int httpCode = code;
             runOnUiThread(() -> {
                 if (destroyed) return;
                 setState(0);
-                if (r != null && !r.trim().isEmpty()) {
-                    history.add(new String[]{"assistant", r.trim()});
-                    say(r.trim());
-                } else if (httpCode == 503) {
-                    say("Beynim henüz bağlı değil efendim. Sunucuya AI anahtarı eklenmeli. O zamana kadar komutlarım çalışıyor.");
+                if (r != null && !r.isEmpty()) {
+                    history.add(new String[]{"assistant", r});
+                    say(r);
+                } else if (httpCode == 400 || httpCode == 403) {
+                    say("Anahtar ya da model reddedildi efendim, kontrol etmek gerek.");
                 } else if (httpCode == 429) {
                     say("Biraz çok soru sordunuz efendim. Birkaç dakika sonra deneyin.");
                 } else {
@@ -1460,28 +1466,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             });
         }).start();
-    }
-
-    private String httpGet(String url) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(8000);
-            int code = c.getResponseCode();
-            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            return readAll(is);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (c != null) {
-                try {
-                    c.disconnect();
-                } catch (Exception ignored) {
-                }
-            }
-        }
     }
 
     private String readAll(InputStream is) {
@@ -1562,7 +1546,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: " + AI_URL + "\nJARVIS v1.1 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.2 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
