@@ -738,10 +738,16 @@ public class MainActivity extends Activity implements RecognitionListener {
     public void onEvent(int eventType, Bundle params) {
     }
 
+    // "Jarvis" kelimesinin yanlis duyulan hallerini de yakalar: jarviz, carvis, carviz, garvis, jarvus...
+    private static final Pattern WAKE_NORM =
+            Pattern.compile("\\b[jcg]ar[vw][iu][sz]\\w*");
+    private static final Pattern WAKE_RAW =
+            Pattern.compile("(?iu)\\b[jcgç]ar[vw][iıu][sszş]\\w*[,:\\s]*");
+
     private void onHeard(String text) {
         if (wakeOn && !awaitingCommand) {
             String t = norm(text);
-            boolean hasWake = t.contains("jarvis") || t.contains("carvis");
+            boolean hasWake = WAKE_NORM.matcher(t).find();
             if (!hasWake) {
                 if (subText != null) subText.setText("Duyuldu: \"" + text + "\" (\"Jarvis\" bekleniyor)");
                 main.postDelayed(() -> {
@@ -751,7 +757,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }, 500L);
                 return;
             }
-            String stripped = text.replaceAll("(?iu)\\b(jarvis|carvis|jarvıs)\\b[,:\\s]*", "").trim();
+            String stripped = WAKE_RAW.matcher(text).replaceAll("").trim();
             if (!stripped.isEmpty()) {
                 awaitingCommand = false;
                 submit(stripped);
