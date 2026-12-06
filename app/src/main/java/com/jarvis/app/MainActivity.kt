@@ -254,3 +254,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val resp = (if (ok) c.inputStream else c.errorStream).bufferedReader().readText()
                 if (ok) {
                     val a = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                    history.put(msg("model", a))
+                    a
+                } else {
+                    history.remove(history.length() - 1)
+                    "Bir sorun çıktı efendim: " + resp.take(150)
+                }
+            } catch (e: Exception) {
+                history.remove(history.length() - 1)
+                "Bağlantı sorunu efendim: " + (e.message ?: "")
+            }
+            runOnUiThread { say(runAction(answer) ?: answer) }
+        }
+    }
+}
