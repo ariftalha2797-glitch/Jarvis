@@ -1,5 +1,7 @@
 package com.boomys.jarvis;
 
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -1320,5 +1322,38 @@ public class MainActivity extends Activity implements RecognitionListener {
                 })
                 .setNegativeButton("KAPAT", null)
                 .show();
+    }
+   private class ReactorView extends View {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int state = 0;
+
+    public ReactorView(Activity context) {
+        super(context);
+    }
+
+    public void setState(int value) {
+        state = value;
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+
+        float cx = getWidth() / 2f;
+        float cy = getHeight() / 2f;
+        float radius = Math.min(getWidth(), getHeight()) * 0.30f;
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(3f);
+        paint.setColor(state == 1 ? Color.RED : 0xFFFF5F6D);
+
+        canvas.drawCircle(cx, cy, radius, paint);
+        canvas.drawCircle(cx, cy, radius * 0.72f, paint);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(18f);
+        canvas.drawText("J.A.R.V.I.S", cx, cy + 7f, paint);
     }
     }
