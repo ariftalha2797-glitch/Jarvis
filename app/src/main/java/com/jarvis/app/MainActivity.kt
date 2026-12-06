@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.provider.AlarmClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -27,7 +28,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var chatMode = false
     private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
         "Kullanıcıya 'efendim' diye hitap et. Cevapların çok kısa olsun, " +
-        "liste ve başlık kullanma, sesli okunacak."
+        "liste ve başlık kullanma, sesli okunacak. " +
+        "Kullanıcı alarm kurmak isterse SADECE şu biçimde bir JSON ile cevap ver, saat 24 saatlik olsun: " +
+        "{\"action\":\"alarm\",\"hour\":7,\"minute\":30,\"say\":\"Alarmı 07.30'a kurdum efendim.\"} " +
+        "Kullanıcı zamanlayıcı ya da sayaç isterse SADECE şu biçimde cevap ver: " +
+        "{\"action\":\"timer\",\"seconds\":600,\"say\":\"On dakikalık zamanlayıcıyı başlattım efendim.\"} " +
+        "Bunların dışındaki her durumda normal, kısa bir cevap ver."
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,6 +122,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "j")
     }
 
+    private fun runAction(a: String): String? {
+        val s = a.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        if (!s.startsWith("{")) return null
+        return try {
+            val j = JSONObject(s)
+            val sayText = j.optString("say", "Tamamdır efendim.")
+            when (j.getString("action")) {
+                "alarm" -> startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, j.getInt("hour"))
+                    .putExtra(AlarmClock.EXTRA_MINUTES, j.getInt("minute"))
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true))
+                "timer" -> startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, j.getInt("seconds"))
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true))
+                else -> return null
+            }
+            sayText
+        } catch (e: Exception) {
+            "Bu işi yapamadım efendim: " + (e.message ?: "")
+        }
+    }
+
     private fun msg(role: String, text: String): JSONObject =
         JSONObject().put("role", role)
             .put("parts", JSONArray().put(JSONObject().put("text", text)))
@@ -154,7 +183,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 history.remove(history.length() - 1)
                 "Bağlantı sorunu efendim: " + (e.message ?: "")
             }
-            runOnUiThread { say(answer) }
+            runOnUiThread { say(runAction(answer) ?: answer) }
         }
     }
 }
