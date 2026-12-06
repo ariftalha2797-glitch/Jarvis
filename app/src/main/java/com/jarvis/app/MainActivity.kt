@@ -45,6 +45,12 @@ private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. 
     "{\"action\":\"camera\",\"say\":\"Kamerayı açıyorum efendim.\"} " +
     "Diğer durumlarda normal, kısa cevap ver."
 
+    "Ses açmak için: " +
+"{\"action\":\"volume_up\",\"say\":\"Sesi artırıyorum efendim.\"} " +
+"Ses kısmak için: " +
+"{\"action\":\"volume_down\",\"say\":\"Sesi kısıyorum efendim.\"} " +
+"Sessize almak için: " +
+"{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
@@ -176,6 +182,32 @@ private fun runAction(a: String): String? {
             "camera" -> startActivity(
                 Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
             )
+            "volume_up" -> {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.adjustStreamVolume(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.ADJUST_RAISE,
+        AudioManager.FLAG_SHOW_UI
+    )
+}
+
+"volume_down" -> {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.adjustStreamVolume(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.ADJUST_LOWER,
+        AudioManager.FLAG_SHOW_UI
+    )
+}
+
+"mute" -> {
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.adjustStreamVolume(
+        AudioManager.STREAM_MUSIC,
+        AudioManager.ADJUST_MUTE,
+        AudioManager.FLAG_SHOW_UI
+    )
+}
 
             else -> return null
         }
