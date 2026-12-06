@@ -130,28 +130,61 @@ private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. 
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "j")
     }
 
-    private fun runAction(a: String): String? {
-        val s = a.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        if (!s.startsWith("{")) return null
-        return try {
-            val j = JSONObject(s)
-            val sayText = j.optString("say", "Tamamdır efendim.")
-            when (j.getString("action")) {
-                "alarm" -> startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
+    
+private fun runAction(a: String): String? {
+    val s = a.trim()
+        .removePrefix("```json")
+        .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
+
+    if (!s.startsWith("{")) return null
+
+    return try {
+        val j = JSONObject(s)
+        val sayText = j.optString("say", "Tamamdır efendim.")
+
+        when (j.getString("action")) {
+            "alarm" -> startActivity(
+                Intent(AlarmClock.ACTION_SET_ALARM)
                     .putExtra(AlarmClock.EXTRA_HOUR, j.getInt("hour"))
                     .putExtra(AlarmClock.EXTRA_MINUTES, j.getInt("minute"))
                     .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
-                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-                "timer" -> startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            )
+
+            "timer" -> startActivity(
+                Intent(AlarmClock.ACTION_SET_TIMER)
                     .putExtra(AlarmClock.EXTRA_LENGTH, j.getInt("seconds"))
-                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true))
-                else -> return null
-            }
-            sayText
-        } catch (e: Exception) {
-            "Bu işi yapamadım efendim: " + (e.message ?: "")
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            )
+
+            "wifi" -> startActivity(
+                Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+            )
+
+            "bluetooth" -> startActivity(
+                Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+            )
+
+            "settings" -> startActivity(
+                Intent(android.provider.Settings.ACTION_SETTINGS)
+            )
+
+            "camera" -> startActivity(
+                Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            )
+
+            else -> return null
         }
+
+        sayText
+
+    } catch (e: Exception) {
+        "Bu işi yapamadım efendim."
     }
+}
+
 
     private fun msg(role: String, text: String): JSONObject =
         JSONObject().put("role", role)
