@@ -8,14 +8,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
+
+      - name: Check Manifest
+        run: |
+          echo "MANIFEST CONTENT:"
+          nl -ba app/src/main/AndroidManifest.xml
+          echo "XML DECLARATIONS:"
+          grep -n '<?xml' app/src/main/AndroidManifest.xml || true
+          echo "FILE DETAILS:"
+          file app/src/main/AndroidManifest.xml
+          echo "FIRST BYTES:"
+          xxd -l 100 app/src/main/AndroidManifest.xml
 
       - name: Build
-        run: gradle assembleDebug --stacktrace 
-        
+        run: gradle assembleDebug --stacktrace
