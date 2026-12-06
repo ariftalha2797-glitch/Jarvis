@@ -2,21 +2,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- İnternet ve AI bağlantısı -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
-    <!-- Mikrofon -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
-    <!-- Kamera ve flaş -->
     <uses-permission android:name="android.permission.CAMERA" />
-
-    <!-- Konum -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-
-    <!-- Bildirim -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
@@ -27,16 +18,11 @@
         android:name="android.hardware.camera.flash"
         android:required="false" />
 
-    <uses-feature
-        android:name="android.hardware.microphone"
-        android:required="false" />
-
     <application
         android:allowBackup="false"
         android:label="J.A.R.V.I.S."
-        android:theme="@android:style/Theme.Material.NoActionBar"
-        android:usesCleartextTraffic="false"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
