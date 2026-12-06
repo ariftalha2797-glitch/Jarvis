@@ -108,9 +108,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .put("systemInstruction", JSONObject().put("parts",
                         JSONArray().put(JSONObject().put("text", system))))
                     .put("contents", history)
-                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent")
+                val c = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent")
                     .openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
+                    c.connectTimeout = 15000
+c.readTimeout = 40000
                 c.setRequestProperty("Content-Type", "application/json")
                 c.setRequestProperty("x-goog-api-key", key)
                 c.doOutput = true
