@@ -29,29 +29,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val history = JSONArray()
     private var chatMode = false
     private val system = "Sen Jarvis'sin: kibar, zeki, hafif esprili, soğukkanlı. " +
-    "Kullanıcıya efendim diye hitap et. Cevapların kısa olsun, liste ve başlık kullanma. " +
-    "Kullanıcı aşağıdaki işlerden birini isterse SADECE ilgili JSON'u yaz, başka hiçbir şey yazma. " +
-    "Alarm (saat 24 saatlik, istenen saati yaz): " +
-    "{\"action\":\"alarm\",\"hour\":7,\"minute\":30,\"say\":\"Alarmı kurdum efendim.\"} " +
-    "Zamanlayıcı (süreyi saniye olarak yaz): " +
-    "{\"action\":\"timer\",\"seconds\":600,\"say\":\"Zamanlayıcı başladı efendim.\"} " +
-    "Wi-Fi ayarları: " +
-    "{\"action\":\"wifi\",\"say\":\"Wi-Fi ayarlarını açıyorum efendim.\"} " +
-    "Bluetooth ayarları: " +
-    "{\"action\":\"bluetooth\",\"say\":\"Bluetooth ayarlarını açıyorum efendim.\"} " +
-    "Genel ayarlar: " +
-    "{\"action\":\"settings\",\"say\":\"Ayarları açıyorum efendim.\"} " +
-    "Kamera: " +
-    "{\"action\":\"camera\",\"say\":\"Kamerayı açıyorum efendim.\"} " +
-    "Sesi artırma: " +
-    "{\"action\":\"volume_up\",\"say\":\"Sesi artırıyorum efendim.\"} " +
-    "Sesi kısma: " +
-    "{\"action\":\"volume_down\",\"say\":\"Sesi kısıyorum efendim.\"} " +
-    "Sessize alma: " +
-    "{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
-    "Bunların dışındaki her durumda normal, kısa bir cevap ver."
-    "Uygulama açma (sadece uygulamanın adını yaz): " +
-    "{\"action\":\"open_app\",\"name\":\"YouTube\",\"say\":\"YouTube'u açıyorum efendim.\"} " +
+        "Kullanıcıya efendim diye hitap et. Cevapların kısa olsun, liste ve başlık kullanma. " +
+        "Kullanıcı aşağıdaki işlerden birini isterse SADECE ilgili JSON'u yaz, başka hiçbir şey yazma. " +
+        "Alarm (saat 24 saatlik, istenen saati yaz): " +
+        "{\"action\":\"alarm\",\"hour\":7,\"minute\":30,\"say\":\"Alarmı kurdum efendim.\"} " +
+        "Zamanlayıcı (süreyi saniye olarak yaz): " +
+        "{\"action\":\"timer\",\"seconds\":600,\"say\":\"Zamanlayıcı başladı efendim.\"} " +
+        "Wi-Fi ayarları: " +
+        "{\"action\":\"wifi\",\"say\":\"Wi-Fi ayarlarını açıyorum efendim.\"} " +
+        "Bluetooth ayarları: " +
+        "{\"action\":\"bluetooth\",\"say\":\"Bluetooth ayarlarını açıyorum efendim.\"} " +
+        "Genel ayarlar: " +
+        "{\"action\":\"settings\",\"say\":\"Ayarları açıyorum efendim.\"} " +
+        "Kamera: " +
+        "{\"action\":\"camera\",\"say\":\"Kamerayı açıyorum efendim.\"} " +
+        "Sesi artırma: " +
+        "{\"action\":\"volume_up\",\"say\":\"Sesi artırıyorum efendim.\"} " +
+        "Sesi kısma: " +
+        "{\"action\":\"volume_down\",\"say\":\"Sesi kısıyorum efendim.\"} " +
+        "Sessize alma: " +
+        "{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
+        "Uygulama açma (sadece uygulamanın adını yaz): " +
+        "{\"action\":\"open_app\",\"name\":\"YouTube\",\"say\":\"YouTube'u açıyorum efendim.\"} " +
+        "Bunların dışındaki her durumda normal, kısa bir cevap ver."
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,19 +217,66 @@ private fun runAction(a: String): String? {
         AudioManager.STREAM_MUSIC,
         AudioManager.ADJUST_MUTE,
         AudioManager.FLAG_SHOW_UI
-    )
-}
+    private fun runAction(a: String): String? {
+        val s = a.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
 
-            else -> return null
+        if (!s.startsWith("{")) return null
+
+        return try {
+            val j = JSONObject(s)
+            val sayText = j.optString("say", "Tamamdır efendim.")
+
+            when (j.getString("action")) {
+                "alarm" -> startActivity(
+                    Intent(AlarmClock.ACTION_SET_ALARM)
+                        .putExtra(AlarmClock.EXTRA_HOUR, j.getInt("hour"))
+                        .putExtra(AlarmClock.EXTRA_MINUTES, j.getInt("minute"))
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, "Jarvis")
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                )
+                "timer" -> startActivity(
+                    Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, j.getInt("seconds"))
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                )
+                "wifi" -> startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+                "bluetooth" -> startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                "settings" -> startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                "camera" -> startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE))
+                "volume_up" -> {
+                    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                }
+                "volume_down" -> {
+                    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                }
+                "mute" -> {
+                    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                }
+                "open_app" -> {
+                    val name = j.getString("name").lowercase(Locale("tr"))
+                    val pm = packageManager
+                    val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val app = pm.queryIntentActivities(launch, 0).firstOrNull {
+                        it.loadLabel(pm).toString().lowercase(Locale("tr")).contains(name)
+                    }
+                    if (app == null) return "$name adlı uygulamayı bulamadım efendim."
+                    pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
+                }
+                else -> return null
+            }
+
+            sayText
+        } catch (e: Exception) {
+            "Bu işi yapamadım efendim."
         }
-
-        sayText
-
-    } catch (e: Exception) {
-        "Bu işi yapamadım efendim."
     }
-}
-
 
     private fun msg(role: String, text: String): JSONObject =
         JSONObject().put("role", role)
