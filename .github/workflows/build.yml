@@ -1,4 +1,6 @@
 name: Build
+run: gradle assembleDebug
+--stacktrace --info
 on: [push, workflow_dispatch]
 jobs:
   build:
