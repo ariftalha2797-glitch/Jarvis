@@ -1357,3 +1357,4 @@ public class MainActivity extends Activity implements RecognitionListener {
         canvas.drawText("J.A.R.V.I.S", cx, cy + 7f, paint);
     }
     }
+}
