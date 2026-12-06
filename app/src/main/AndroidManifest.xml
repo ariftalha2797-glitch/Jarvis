@@ -51,6 +51,8 @@
     </queries>
 
     <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="JARVIS"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
