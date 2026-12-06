@@ -50,7 +50,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     "Sessize alma: " +
     "{\"action\":\"mute\",\"say\":\"Sessize aldım efendim.\"} " +
     "Bunların dışındaki her durumda normal, kısa bir cevap ver."
-
+    "Uygulama açma (sadece uygulamanın adını yaz): " +
+    "{\"action\":\"open_app\",\"name\":\"YouTube\",\"say\":\"YouTube'u açıyorum efendim.\"} " +
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
@@ -145,7 +147,16 @@ private fun runAction(a: String): String? {
         .removePrefix("```")
         .removeSuffix("```")
         .trim()
-
+            "open_app" -> {
+                val name = j.getString("name").lowercase(Locale("tr"))
+                val pm = packageManager
+                val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val app = pm.queryIntentActivities(launch, 0).firstOrNull {
+                    it.loadLabel(pm).toString().lowercase(Locale("tr")).contains(name)
+                }
+                if (app == null) return "$name adlı uygulamayı bulamadım efendim."
+                pm.getLaunchIntentForPackage(app.activityInfo.packageName)?.let { startActivity(it) }
+            }
     if (!s.startsWith("{")) return null
 
     return try {
