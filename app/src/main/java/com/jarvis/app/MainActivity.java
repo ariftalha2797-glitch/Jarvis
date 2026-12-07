@@ -110,8 +110,8 @@ public class MainActivity extends Activity implements RecognitionListener {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
     private static final String SYSTEM_PROMPT =
             "Sen J.A.R.V.I.S.'sin: kibar, zeki, hafif esprili, soğukkanlı bir Türkçe sesli asistansın. "
-                    + "Kullanıcıya 'efendim' diye hitap et. Sorulan sorulara doğrudan, net ve anlaşılır cevap ver; "
-                    + "cevapların kısa olsun çünkü sesli dinleniyor. "
+                    + "Kullanıcıya 'efendim' diye hitap et. Sorulan sorulara doğrudan, net ve tatmin edici cevap ver; "
+                    + "sesli okunacağı için gereksiz uzatma ama cevabı yarım da bırakma. "
                     + "Liste, başlık, yıldız ya da markdown kullanma. Önce sonucu söyle, gerekirse sonra kısaca açıkla. "
                     + "Kullanıcının Android telefonunu kontrol edebilen araçların var; bir iş telefonda yapılabiliyorsa soru sormadan aracı kullan. "
                     + "Ekranla ilgili işlerde önce read_screen ile ekranı oku, sonra adım adım ilerle ve her adımdan sonra sonucu kontrol et. "
@@ -191,7 +191,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         buildUi();
         initTts();
-        addBubble("Efendim, emrinizdeyim. Sorularınızı sorabilir, komut verebilir veya yazabilirsiniz.", false);
+        addBubble("Efendim, emrinizdeyim. Sorularınızı sorabilir, uygulama açabilir veya komut verebilirsiniz.", false);
         setState(0);
         checkAiStatus();
         if (proactiveOn) startProactive();
@@ -616,7 +616,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return;
         }
 
-        long estMs = Math.max(2500L, Math.min(15000L, 1200L + text.length() * 80L));
+        long estMs = Math.max(2500L, Math.min(18000L, 1400L + text.length() * 85L));
         ttsFallbackRunnable = () -> {
             if (!destroyed && speakingNow) {
                 speakingNow = false;
@@ -905,11 +905,48 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
+        if (handleCompoundOpenCommand(text)) {
+            return;
+        }
+
         int words = text.split("\\s+").length;
-        if (words <= 5 && runCommand(text)) {
+        if (words <= 6 && runCommand(text)) {
             return;
         }
         askAi(text);
+    }
+
+    private boolean handleCompoundOpenCommand(String raw) {
+        String t = norm(raw);
+        for (Map.Entry<String, String[]> entry : APPS.entrySet()) {
+            String keyNorm = norm(entry.getKey());
+            String patternStr = "^(?:lutfen\\s+)?(?:bir\\s+)?\\b"
+                    + Pattern.quote(keyNorm)
+                    + "\\b(?:['’]?[iuüı])?\\s+(?:ac|baslat|calistir|gir)\\s+(.+)$";
+            Matcher m = Pattern.compile(patternStr).matcher(t);
+            if (m.find()) {
+                String tail = m.group(1).trim();
+                String cleanedTail = tail.replaceAll("\\s+(yaz|ara|bul|sor)$", "").trim();
+                String query = cleanedTail.isEmpty() ? tail : cleanedTail;
+                String[] appInfo = entry.getValue();
+
+                if ("google".equals(keyNorm) || "chrome".equals(keyNorm)) {
+                    openUrl("https://www.google.com/search?q=" + Uri.encode(query));
+                    addBubble("Google'da \"" + query + "\" aranıyor, yanıt da hazırlanıyor efendim.", false);
+                    askAi(query);
+                    return true;
+                }
+                if ("youtube".equals(keyNorm)) {
+                    openUrl("https://www.youtube.com/results?search_query=" + Uri.encode(query));
+                    say("YouTube'da " + query + " açılıyor efendim.");
+                    return true;
+                }
+                launchApp(appInfo[0], appInfo[1], appInfo[2], appInfo[3]);
+                say(appInfo[0] + " açılıyor efendim.");
+                return true;
+            }
+        }
+        return false;
     }
 
     /* ============================ komut motoru ============================ */
@@ -939,7 +976,8 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private boolean isQuestionIntent(String t) {
         return t.endsWith("?")
-                || has(t, "nedir", "ne demek", "nasil", "neden", "nicin", "kimdir", "kac", "hangi", "ne zaman", "nerede");
+                || has(t, "nedir", "ne demek", "nasil", "neden", "nicin", "kimdir", "kac", "hangi",
+                "ne zaman", "nerede", "tatil mi", "olur mu", "var mi", "ne haber", "neler oldu");
     }
 
     private boolean runCommand(String raw) {
@@ -955,7 +993,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
         if (has(t, "sen kimsin", "adin ne", "kimsin", "kendini tanit")) {
-            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Sorularınızı yanıtlayabilir ve telefonunuzu yönetebilirim.");
+            say("Ben J.A.R.V.I.S., efendim. Sorularınızı yanıtlayabilir, uygulamaları açabilir ve telefonunuzu yönetebilirim.");
             return true;
         }
         if (has(t, "tesekkur", "sag ol", "sagol", "eyvallah")) {
@@ -1146,8 +1184,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
-            say("Efendim; sorularınızı yanıtlayabilir, X veya diğer uygulamaları açabilir, arama yapabilir, alarm kurabilir, ekranı okuyabilir ve telefonu yönetebilirim.");
-            addBubble("X'i aç · bugün neler oldu · annemi ara · yarın sabah 7'ye alarm kur · ekranda ne yazıyor · nöbet modunu aç", false);
+            say("Efendim; sorularınızı yanıtlayabilir, X, Google veya diğer uygulamaları açabilir, arama yapabilir, alarm kurabilir ve ekranı kontrol edebilirim.");
+            addBubble("Google aç yarın okullar tatil mi yaz · X'i aç · bugün neler oldu · annemi ara · yarın sabah 7'ye alarm kur", false);
             return true;
         }
 
@@ -1300,6 +1338,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final Map<String, String[]> APPS = new HashMap<>();
 
     static {
+        APPS.put("google", new String[]{"Google", "com.google.android.googlequicksearchbox", null, "https://www.google.com"});
         APPS.put("x", new String[]{"X", "com.twitter.android", "twitter://timeline", "https://x.com"});
         APPS.put("twitter", new String[]{"X", "com.twitter.android", "twitter://timeline", "https://x.com"});
         APPS.put("whatsapp", new String[]{"WhatsApp", "com.whatsapp", "whatsapp://send", "https://wa.me/"});
@@ -1316,49 +1355,66 @@ public class MainActivity extends Activity implements RecognitionListener {
         APPS.put("telefon", new String[]{"Telefon", null, "tel:", null});
     }
 
-    private void launchApp(String label, String pkg, String scheme, String web) {
-        if ("Ayarlar".equals(label)) {
-            try {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-            } catch (Exception e) {
-                say("Ayarlar açılamadı efendim.");
-            }
-            return;
+    private boolean tryStartIntent(Intent intent) {
+        if (intent == null) return false;
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
-        if (pkg != null) {
-            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (i != null) {
-                try {
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                    return;
-                } catch (Exception ignored) {
+    }
+
+    private String findLauncherPackageByName(String appName) {
+        String n = norm(appName);
+        if (n.isEmpty()) return null;
+        PackageManager pm = getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String bestPkg = null;
+        int bestScore = 0;
+        try {
+            for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                String label = String.valueOf(ri.loadLabel(pm));
+                String nl = norm(label);
+                if (nl.isEmpty()) continue;
+                int score = nl.equals(n) ? 3 : (nl.startsWith(n) ? 2 : ((nl.contains(n) || n.contains(nl)) ? 1 : 0));
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPkg = ri.activityInfo.packageName;
                 }
             }
+        } catch (Exception ignored) {
         }
-        if (scheme != null) {
-            try {
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(scheme));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-                return;
-            } catch (ActivityNotFoundException ignored) {
-            }
+        return bestPkg;
+    }
+
+    private boolean launchApp(String label, String pkg, String scheme, String web) {
+        if ("Ayarlar".equals(label)) {
+            return tryStartIntent(new Intent(Settings.ACTION_SETTINGS));
         }
-        if (web != null) {
-            openUrl(web);
-            return;
+        String targetPkg = pkg;
+        if (targetPkg != null) {
+            Intent li = getPackageManager().getLaunchIntentForPackage(targetPkg);
+            if (tryStartIntent(li)) return true;
         }
-        say(label + " bu cihazda kurulu değil efendim.");
+        String matchedPkg = findLauncherPackageByName(label);
+        if (matchedPkg != null && !matchedPkg.equals(targetPkg)) {
+            Intent li = getPackageManager().getLaunchIntentForPackage(matchedPkg);
+            if (tryStartIntent(li)) return true;
+        }
+        if (scheme != null && tryStartIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(scheme)))) {
+            return true;
+        }
+        if (web != null && tryStartIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(web)))) {
+            return true;
+        }
+        return false;
     }
 
     private void openUrl(String url) {
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (ActivityNotFoundException e) {
-            say("Açacak bir uygulama bulamadım efendim.");
+        if (!tryStartIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
+            say("Bağlantıyı açacak bir uygulama bulamadım efendim.");
         }
     }
 
@@ -1667,7 +1723,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void checkAiStatus() {
         String key = BuildConfig.GEMINI_KEY;
         if (key == null || key.trim().isEmpty()) {
-            addBubble("AI beyni: anahtar yok. Komutlar çalışıyor efendim; serbest sohbet için Gemini anahtarı gerekli.", false);
+            addBubble("AI beyni: anahtar yok. Komutlar çalışıyor efendim; serbest sohbet ve sorular için Gemini anahtarı gerekli.", false);
         }
     }
 
@@ -1702,7 +1758,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         d.put(fn("call_contact", "Rehberdeki bir kişiyi ya da bir telefon numarasını arar.",
                 new JSONObject().put("name", str("Kişi adı veya telefon numarası")), "name"));
         d.put(fn("open_app", "Telefonda yüklü bir uygulamayı adıyla açar.",
-                new JSONObject().put("app", str("Uygulama adı, örn. X, WhatsApp")), "app"));
+                new JSONObject().put("app", str("Uygulama adı, örn. Google, X, WhatsApp")), "app"));
         d.put(fn("set_alarm", "Belirli bir saate alarm kurar.",
                 new JSONObject()
                         .put("hour", integer("Saat, 0-23"))
@@ -1906,11 +1962,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                     history.add(new String[]{"assistant", r});
                     say(r);
                 } else if (httpCode == 400 || httpCode == 403) {
-                    say("Anahtar ya da model reddedildi efendim, kontrol etmek gerek.");
+                    say("API anahtarı veya model erişimi reddedildi efendim, kontrol etmek gerek.");
                 } else if (httpCode == 429) {
-                    say("Biraz çok soru sordunuz efendim. Birkaç dakika sonra deneyin.");
+                    say("İstek sınırına takıldık efendim, kısa süre sonra tekrar deneyin.");
                 } else {
-                    say("Anlayamadım efendim. İnternet bağlantınızı kontrol edin ya da 'yardım' deyin.");
+                    say("Şu an yanıt alamadım efendim, internet bağlantınızı kontrol edin.");
                 }
             });
         }).start();
@@ -2052,40 +2108,17 @@ public class MainActivity extends Activity implements RecognitionListener {
     private String toolOpenApp(String appName) {
         String n = norm(appName);
         if (n.isEmpty()) return "Uygulama adı boş.";
-        if ("x".equals(n) || "twitter".equals(n)) {
-            launchApp("X", "com.twitter.android", "twitter://timeline", "[https://x.com](https://x.com)");
-            return "X açıldı.";
-        }
-        PackageManager pm = getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        String bestPkg = null;
-        String bestLabel = null;
-        int bestScore = 0;
-        try {
-            for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-                String label = String.valueOf(ri.loadLabel(pm));
-                String nl = norm(label);
-                if (nl.isEmpty()) continue;
-                int score = nl.equals(n) ? 3 : (nl.startsWith(n) ? 2 : ((nl.contains(n) || n.contains(nl)) ? 1 : 0));
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestPkg = ri.activityInfo.packageName;
-                    bestLabel = label;
-                }
+        for (Map.Entry<String, String[]> e : APPS.entrySet()) {
+            if (norm(e.getKey()).equals(n) || norm(e.getValue()[0]).equals(n)) {
+                String[] v = e.getValue();
+                return launchApp(v[0], v[1], v[2], v[3]) ? v[0] + " açıldı." : v[0] + " açılamadı.";
             }
-        } catch (Exception e) {
-            return "Uygulama listesi okunamadı.";
         }
-        if (bestPkg == null) return "'" + appName + "' adlı uygulama bulunamadı.";
-        try {
-            Intent li = pm.getLaunchIntentForPackage(bestPkg);
-            if (li == null) return bestLabel + " açılamadı.";
-            li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(li);
-            return bestLabel + " açıldı.";
-        } catch (Exception e) {
-            return bestLabel + " açılamadı.";
+        String matchedPkg = findLauncherPackageByName(appName);
+        if (matchedPkg != null && tryStartIntent(getPackageManager().getLaunchIntentForPackage(matchedPkg))) {
+            return appName + " açıldı.";
         }
+        return "'" + appName + "' açılamadı.";
     }
 
     private String readAll(InputStream is) {
@@ -2212,7 +2245,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.5 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.6 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
