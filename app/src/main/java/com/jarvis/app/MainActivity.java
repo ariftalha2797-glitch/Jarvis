@@ -10,6 +10,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -31,6 +32,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.AlarmClock;
+import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
@@ -94,6 +96,8 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int REQ_CAMERA_PERM = 102;
     private static final int REQ_LOCATION = 103;
     private static final int REQ_NOTIF = 104;
+    private static final int REQ_CALL = 105;
+    private static final int REQ_CAL = 106;
     private static final int REQ_CAMERA_INTENT = 201;
 
     private LinearLayout chat;
@@ -117,6 +121,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private boolean voiceOn = true;
     private boolean wakeOn = false;
+    private boolean proactiveOn = false;
     private boolean torchOn = false;
 
     private SharedPreferences prefs;
@@ -132,6 +137,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
         voiceOn = prefs.getBoolean("voice", true);
         wakeOn = prefs.getBoolean("wake", false);
+        proactiveOn = prefs.getBoolean("proactive", false);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         loadNotes();
 
@@ -144,6 +150,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         addBubble("Efendim, emrinizdeyim. Mikrofona dokunun ya da yazın.", false);
         setState(0);
         checkAiStatus();
+        if (proactiveOn) startProactive();
     }
 
     @Override
@@ -365,6 +372,46 @@ public class MainActivity extends Activity implements RecognitionListener {
             } else {
                 micButton.setBackground(roundBg(C_RED, 0x88FFD9DE, 40));
             }
+        }
+    }
+
+    /* ============================ proaktif mod ============================ */
+
+    private void startProactive() {
+        Intent i = new Intent(this, JarvisService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "proactive start error", e);
+        }
+    }
+
+    private void stopProactive() {
+        try {
+            stopService(new Intent(this, JarvisService.class));
+        } catch (Exception e) {
+            Log.w(TAG, "proactive stop error", e);
+        }
+    }
+
+    private void setProactive(boolean on) {
+        proactiveOn = on;
+        prefs.edit().putBoolean("proactive", on).apply();
+        if (on) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_CALENDAR,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_CAL);
+            }
+            startProactive();
+        } else {
+            stopProactive();
         }
     }
 
@@ -824,11 +871,19 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
         if (has(t, "sen kimsin", "adin ne", "kimsin", "kendini tanit")) {
-            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Uygulama açma, kamera, flaş, konum, not, alarm, ses ayarı ve sohbet işlerinizi yapabilirim.");
+            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Uygulama açma, arama, kamera, flaş, konum, not, alarm, ses ayarı ve sohbet işlerinizi yapabilirim.");
             return true;
         }
         if (has(t, "tesekkur", "sag ol", "sagol", "eyvallah")) {
             say("Rica ederim efendim. Her zaman.");
+            return true;
+        }
+
+        // Proaktif mod
+        if (has(t, "proaktif", "nobet modu")) {
+            boolean off = has(t, "kapat", "durdur", "iptal");
+            setProactive(!off);
+            say(off ? "Nöbet modu kapatıldı efendim." : "Nöbet modu açıldı efendim. Önemli gelişmeleri size kendiliğimden bildireceğim.");
             return true;
         }
 
@@ -966,7 +1021,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Arama
+        // Arama (web)
         Matcher m = Pattern
                 .compile("(youtube'?da|youtube|google'?da|googleda|internette)\\s+(.+)")
                 .matcher(t);
@@ -981,18 +1036,27 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        // Cagri / mesaj
-        Matcher num = Pattern.compile("(\\d[\\d\\s]{5,})").matcher(raw);
-        String number = num.find() ? num.group(1).replaceAll("\\s+", "") : null;
-        if (number != null && has(t, "ara", "telefon et")) {
-            try {
-                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number)));
-                say("Aramayı başlatıyorum efendim.");
-            } catch (ActivityNotFoundException e) {
-                say("Arama uygulaması bulunamadı efendim.");
+        // Telefon aramasi: "Ahmet'i ara", "annemi ara", "05321234567 ara"
+        Matcher callM = Pattern
+                .compile("(?iu)^(.*?)\\s*(?<![\\p{L}])ara(?:r\\s+m[ıi]s[ıi]n)?\\s*$")
+                .matcher(raw.trim());
+        if (callM.find()) {
+            String target = callM.group(1).replace("'", "").replace("\u2019", "").trim();
+            target = target.replaceAll("(?iu)^(lütfen|lutfen|hadi)\\s+", "").trim();
+            String digits = target.replaceAll("[\\s\\-()]", "");
+            if (target.isEmpty()) {
+                say("Kimi arayacağımı söyleyin efendim.");
+            } else if (digits.matches("\\+?\\d{5,}")) {
+                placeCall(digits, digits);
+            } else {
+                callContact(target);
             }
             return true;
         }
+
+        // Mesaj
+        Matcher num = Pattern.compile("(\\d[\\d\\s]{5,})").matcher(raw);
+        String number = num.find() ? num.group(1).replaceAll("\\s+", "") : null;
         if (has(t, "mesaj at", "sms at", "sms gonder")) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("sms:" + (number == null ? "" : number))));
@@ -1016,12 +1080,96 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
-            say("Efendim; uygulama açma, kamera ve flaş, saat/tarih/pil/konum, not alma, alarm, ses ayarı ve arama işlerini yapabilirim.");
-            addBubble("WhatsApp'ı aç · kamerayı aç · flaşı aç · not al … · pil durumu · konumum neresi · sesi aç/kıs · ekranı temizle", false);
+            say("Efendim; uygulama açma, arama, kamera ve flaş, saat/tarih/pil/konum, not alma, alarm, ses ayarı ve nöbet modu işlerini yapabilirim.");
+            addBubble("WhatsApp'ı aç · Ahmet'i ara · kamerayı aç · flaşı aç · not al … · pil durumu · konumum neresi · sesi aç/kıs · nöbet modunu aç/kapat · ekranı temizle", false);
             return true;
         }
 
         return false;
+    }
+
+    /* ============================ arama ============================ */
+
+    private boolean hasCallPermissions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        return checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void callContact(final String name) {
+        if (!hasCallPermissions()) {
+            pendingAction = () -> callContact(name);
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE}, REQ_CALL);
+            return;
+        }
+        String[] found = null;
+        String[] variants = new String[]{
+                name,
+                name.length() > 2 ? name.substring(0, name.length() - 1) : null,
+                name.length() > 3 ? name.substring(0, name.length() - 2) : null
+        };
+        for (String v : variants) {
+            if (v == null || v.trim().length() < 2) continue;
+            found = findContact(v.trim());
+            if (found != null) break;
+        }
+        if (found == null) {
+            say(name + " adında bir kişiyi rehberde bulamadım efendim.");
+            return;
+        }
+        placeCall(found[0], found[1]);
+    }
+
+    private String[] findContact(String q) {
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+                    new String[]{"%" + q + "%"},
+                    null);
+            if (c != null && c.moveToFirst()) {
+                return new String[]{c.getString(0), c.getString(1)};
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "findContact error", e);
+        } finally {
+            if (c != null) {
+                try {
+                    c.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private void placeCall(String label, String number) {
+        String clean = number.replaceAll("[^0-9+*#]", "");
+        Uri uri = Uri.fromParts("tel", clean, null);
+        boolean canCall = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+        try {
+            say(label + " aranıyor efendim.");
+            Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, uri);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (SecurityException se) {
+            try {
+                Intent i = new Intent(Intent.ACTION_DIAL, uri);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                say("Arama başlatılamadı efendim.");
+            }
+        } catch (ActivityNotFoundException e) {
+            say("Arama uygulaması bulunamadı efendim.");
+        }
     }
 
     private void adjustVolume(boolean up) {
@@ -1330,15 +1478,35 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        boolean all = grantResults != null && grantResults.length > 0;
         boolean granted = false;
         if (grantResults != null) {
             for (int r : grantResults) {
                 if (r == PackageManager.PERMISSION_GRANTED) {
                     granted = true;
-                    break;
+                } else {
+                    all = false;
                 }
             }
         }
+
+        if (requestCode == REQ_CALL) {
+            if (all && pendingAction != null) {
+                Runnable a = pendingAction;
+                pendingAction = null;
+                a.run();
+            } else {
+                pendingAction = null;
+                say("Arama için rehber ve telefon izni gerekiyor efendim.");
+            }
+            return;
+        }
+        if (requestCode == REQ_CAL) {
+            say(all ? "Takvim ve konum izni verildi efendim." : "Bazı izinler verilmedi efendim; ilgili bildirimler çalışmayabilir.");
+            return;
+        }
+
         if (granted) {
             if (pendingAction != null) {
                 Runnable a = pendingAction;
@@ -1507,6 +1675,12 @@ public class MainActivity extends Activity implements RecognitionListener {
         wake.setChecked(wakeOn);
         ll.addView(wake);
 
+        final CheckBox proactive = new CheckBox(this);
+        proactive.setText("Nöbet modu (sormadan haber ver)");
+        proactive.setTextColor(C_TEXT);
+        proactive.setChecked(proactiveOn);
+        ll.addView(proactive);
+
         Button permMic = smallButton("MİKROFON İZNİ");
         permMic.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1533,6 +1707,26 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
         ll.addView(permLoc);
 
+        Button permCall = smallButton("REHBER VE ARAMA İZNİ");
+        permCall.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_CONTACTS,
+                        Manifest.permission.CALL_PHONE}, REQ_CALL);
+            }
+        });
+        ll.addView(permCall);
+
+        Button permCal = smallButton("TAKVİM İZNİ");
+        permCal.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_CALENDAR,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_CAL);
+            }
+        });
+        ll.addView(permCal);
+
         Button permNotif = smallButton("BİLDİRİM İZNİ");
         permNotif.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -1543,6 +1737,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
         ll.addView(permNotif);
 
+        Button permListener = smallButton("BİLDİRİM ERİŞİMİ (MESAJ OKUMA)");
+        permListener.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Ayar ekranı açılamadı.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        ll.addView(permListener);
+
         Button appSettings = smallButton("UYGULAMA AYARLARI");
         appSettings.setOnClickListener(v -> {
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
@@ -1552,7 +1756,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.2 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.3 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
@@ -1569,6 +1773,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                     boolean newWake = wake.isChecked();
                     prefs.edit().putBoolean("voice", voiceOn).putBoolean("wake", newWake).apply();
                     wakeOn = newWake;
+                    boolean newProactive = proactive.isChecked();
+                    if (newProactive != proactiveOn) {
+                        setProactive(newProactive);
+                    }
                     if (wakeOn) {
                         say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
                     } else {
@@ -1613,4 +1821,4 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.drawText("J.A.R.V.I.S", cx, cy + 7f, paint);
         }
     }
-}
+                }
