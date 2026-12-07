@@ -12,7 +12,11 @@ if (localPropsFile.exists()) {
     }
 }
 
-def geminiKey = (System.getenv("GEMINI_KEY") ?: localProps.getProperty("GEMINI_KEY") ?: "").trim()
+def rawGeminiKey = System.getenv("GEMINI_KEY") ?: localProps.getProperty("GEMINI_KEY") ?: ""
+def geminiKey = rawGeminiKey.trim()
+def escapedGeminiKey = geminiKey
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
 
 android {
     namespace 'com.boomys.jarvis'
@@ -25,7 +29,7 @@ android {
         versionCode 1
         versionName "1.6"
 
-        buildConfigField "String", "GEMINI_KEY", "\"${geminiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
+        buildConfigField "String", "GEMINI_KEY", "\"${escapedGeminiKey}\""
     }
 
     buildFeatures {
@@ -38,4 +42,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
 }
