@@ -57,6 +57,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -242,7 +243,19 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(C_BG);
-        root.setPadding(dp(16), dp(18), dp(16), dp(14));
+        root.setPadding(dp(16), dp(28), dp(16), dp(20));
+
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = insets.getSystemWindowInsetTop();
+            int bottom = insets.getSystemWindowInsetBottom();
+            v.setPadding(
+                    dp(16),
+                    Math.max(dp(26), top + dp(10)),
+                    dp(16),
+                    Math.max(dp(18), bottom + dp(12))
+            );
+            return insets;
+        });
 
         TextView brand = new TextView(this);
         brand.setText("J . A . R . V . I . S");
@@ -254,14 +267,14 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         reactor = new ReactorView(this);
         root.addView(reactor, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(165)));
 
         subText = new TextView(this);
         subText.setText("Efendim, emrinizdeyim.");
         subText.setTextColor(C_MUTED);
         subText.setTextSize(12.5f);
         subText.setGravity(Gravity.CENTER);
-        subText.setPadding(0, dp(2), 0, dp(10));
+        subText.setPadding(0, dp(2), 0, dp(8));
         root.addView(subText);
 
         chatScroll = new ScrollView(this);
@@ -325,7 +338,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (listening) stopListening();
             else startListening();
         });
-        controls.addView(micButton, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        controls.addView(micButton, new LinearLayout.LayoutParams(dp(72), dp(72)));
         controls.addView(spacer());
 
         Button stop = smallButton("DUR");
@@ -352,6 +365,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         root.addView(controls, cp);
 
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            root.requestApplyInsets();
+        }
     }
 
     private View spacer() {
@@ -920,7 +936,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         String t = norm(raw);
         for (Map.Entry<String, String[]> entry : APPS.entrySet()) {
             String keyNorm = norm(entry.getKey());
-            String patternStr = "^(?:lutfen\\s+)?(?:bir\\s+)?\\b"
+            String patternStr = "^(?:servis\\s+|lutfen\\s+|bir\\s+)?\\b"
                     + Pattern.quote(keyNorm)
                     + "\\b(?:['’]?[iuüı])?\\s+(?:ac|baslat|calistir|gir)\\s+(.+)$";
             Matcher m = Pattern.compile(patternStr).matcher(t);
@@ -941,8 +957,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                     say("YouTube'da " + query + " açılıyor efendim.");
                     return true;
                 }
-                launchApp(appInfo[0], appInfo[1], appInfo[2], appInfo[3]);
-                say(appInfo[0] + " açılıyor efendim.");
+                boolean opened = launchApp(appInfo[0], appInfo[1], appInfo[2], appInfo[3]);
+                say(opened ? appInfo[0] + " açılıyor efendim." : appInfo[0] + " açılamadı efendim.");
                 return true;
             }
         }
@@ -1164,6 +1180,10 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
+        String cleanedForOpen = t
+                .replaceAll("^(servis|lutfen|bir|hemen|acil)\\s+", "")
+                .replaceAll("\\s+(uygulamasini|uygulamayi|uygulamasi|ac|baslat|calistir|gir)$", "")
+                .trim();
         boolean wantsOpen = has(t, "ac", "baslat", "calistir", "gir", "uygulamasi", "uygulamayi");
         String[] tokens = t.split("\\s+");
         for (Map.Entry<String, String[]> e : APPS.entrySet()) {
@@ -1175,12 +1195,21 @@ public class MainActivity extends Activity implements RecognitionListener {
                     break;
                 }
             }
-            if ((tokenMatch || t.contains(keyNorm)) && (wantsOpen || tokens.length <= 2)) {
+            if ((tokenMatch || t.contains(keyNorm)) && (wantsOpen || tokens.length <= 3)) {
                 String[] v = e.getValue();
-                say(v[0] + " açılıyor efendim.");
-                launchApp(v[0], v[1], v[2], v[3]);
+                boolean opened = launchApp(v[0], v[1], v[2], v[3]);
+                say(opened ? v[0] + " açılıyor efendim." : v[0] + " açılamadı efendim.");
                 return true;
             }
+        }
+        if (wantsOpen && !cleanedForOpen.isEmpty()) {
+            String matchedPkg = findLauncherPackageByName(cleanedForOpen);
+            if (matchedPkg != null && tryStartIntent(getPackageManager().getLaunchIntentForPackage(matchedPkg))) {
+                say(cleanedForOpen + " açılıyor efendim.");
+                return true;
+            }
+            say(cleanedForOpen + " bu cihazda bulunamadı efendim.");
+            return true;
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
@@ -1863,7 +1892,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void askAi(final String text) {
-        String key = BuildConfig.GEMINI_KEY;
+        final String key = BuildConfig.GEMINI_KEY;
         if (key == null || key.trim().isEmpty()) {
             say("Gemini anahtarı tanımlı değil efendim.");
             return;
@@ -1961,12 +1990,14 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if (r != null && !r.isEmpty()) {
                     history.add(new String[]{"assistant", r});
                     say(r);
-                } else if (httpCode == 400 || httpCode == 403) {
-                    say("API anahtarı veya model erişimi reddedildi efendim, kontrol etmek gerek.");
+                } else if (key.trim().isEmpty()) {
+                    say("Gemini anahtarı boş görünüyor efendim, GEMINI_KEY ayarını kontrol edin.");
+                } else if (httpCode == 400 || httpCode == 403 || httpCode == 404) {
+                    say("Gemini isteği reddedildi (kod " + httpCode + ") efendim. API anahtarını veya modeli kontrol edin.");
                 } else if (httpCode == 429) {
-                    say("İstek sınırına takıldık efendim, kısa süre sonra tekrar deneyin.");
+                    say("İstek kotasına takıldık efendim, biraz sonra tekrar deneyin.");
                 } else {
-                    say("Şu an yanıt alamadım efendim, internet bağlantınızı kontrol edin.");
+                    say("Şu an yanıt alamadım efendim (kod " + httpCode + "). İnternet bağlantınızı ve API anahtarını kontrol edin.");
                 }
             });
         }).start();
@@ -2245,7 +2276,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.6 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.7 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
