@@ -2030,7 +2030,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             case "search_web":
                 try {
                     Intent i = new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("[https://www.google.com/search?q=](https://www.google.com/search?q=)" + Uri.encode(a.optString("query"))));
+                            Uri.parse("[https://www.google.com/search?q=" + Uri.encode(a.optString("query"))));
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
                     return "Arama açıldı.";
