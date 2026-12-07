@@ -1,54 +1,58 @@
 import java.util.Properties
 
 plugins {
-    id 'com.android.application'
+    id("com.android.application")
 }
 
-def localProps = new Properties()
-def localPropsFile = rootProject.file("local.properties")
+val localProps = Properties()
+val localPropsFile = rootProject.file("local.properties")
 if (localPropsFile.exists()) {
-    localPropsFile.withInputStream { stream ->
+    localPropsFile.inputStream().use { stream ->
         localProps.load(stream)
     }
 }
 
-def rawGeminiKey = System.getenv("GEMINI_KEY") ?: localProps.getProperty("GEMINI_KEY") ?: ""
-def geminiKey = rawGeminiKey.trim()
-def escapedGeminiKey = geminiKey
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
+val rawGeminiKey = System.getenv("GEMINI_KEY")
+    ?: localProps.getProperty("GEMINI_KEY")
+    ?: ""
+val escapedGeminiKey = rawGeminiKey.trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
-    namespace 'com.boomys.jarvis'
-    compileSdk 35
+    namespace = "com.boomys.jarvis"
+    compileSdk = 35
 
     defaultConfig {
-        applicationId "com.boomys.jarvis"
-        minSdk 24
-        targetSdk 35
-        versionCode 1
-        versionName "1.6"
+        applicationId = "com.boomys.jarvis"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.7"
 
-        buildConfigField "String", "GEMINI_KEY", "\"${escapedGeminiKey}\""
+        buildConfigField("String", "GEMINI_KEY", "\"$escapedGeminiKey\"")
     }
 
     buildFeatures {
-        buildConfig true
+        buildConfig = true
     }
 
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }
