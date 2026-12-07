@@ -1,0 +1,41 @@
+import java.util.Properties
+
+plugins {
+    id 'com.android.application'
+}
+
+def localProps = new Properties()
+def localPropsFile = rootProject.file("local.properties")
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { stream ->
+        localProps.load(stream)
+    }
+}
+
+def geminiKey = (System.getenv("GEMINI_KEY") ?: localProps.getProperty("GEMINI_KEY") ?: "").trim()
+
+android {
+    namespace 'com.boomys.jarvis'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.boomys.jarvis"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.6"
+
+        buildConfigField "String", "GEMINI_KEY", "\"${geminiKey.replace('\\', '\\\\').replace('"', '\\"')}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
