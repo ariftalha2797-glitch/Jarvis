@@ -1,6 +1,7 @@
 package com.boomys.jarvis;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Notification;
@@ -14,6 +15,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -55,6 +57,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -84,6 +88,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -103,7 +109,11 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final String SYSTEM_PROMPT =
             "Sen J.A.R.V.I.S.'sin: kibar, zeki, hafif esprili, soğukkanlı bir Türkçe sesli asistansın. "
                     + "Kullanıcıya 'efendim' diye hitap et. Cevapların kısa olsun, çünkü sesli dinleniyor. "
-                    + "Liste, başlık, yıldız ya da markdown kullanma. Önce sonucu söyle, gerekirse sonra kısaca açıkla.";
+                    + "Liste, başlık, yıldız ya da markdown kullanma. Önce sonucu söyle, gerekirse sonra kısaca açıkla. "
+                    + "Kullanıcının Android telefonunu kontrol edebilen araçların var; bir iş telefonda yapılabiliyorsa soru sormadan aracı kullan. "
+                    + "Ekranla ilgili işlerde önce read_screen ile ekranı oku, sonra adım adım ilerle ve her adımdan sonra sonucu kontrol et. "
+                    + "Gönderme, silme, ödeme, çıkış gibi hassas bir düğmeye basmadan önce kullanıcıdan sözlü onay iste ve onay gelene kadar basma. "
+                    + "Şifre ve ödeme bilgisi girme. Bir araç hata verirse nedenini kısaca söyle.";
 
     private static final int REQ_MIC = 101;
     private static final int REQ_CAMERA_PERM = 102;
@@ -112,6 +122,12 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int REQ_CALL = 105;
     private static final int REQ_CAL = 106;
     private static final int REQ_CAMERA_INTENT = 201;
+
+    private static final String NO_ACCESS =
+            "Erişilebilirlik izni kapalı. Kullanıcının Ayarlar'dan Jarvis'e tam kontrol izni vermesi gerekiyor.";
+    private static final Pattern SENSITIVE = Pattern.compile(
+            "(gonder|\\bsend\\b|\\bsil\\b|delete|\\bode\\b|odeme|\\bpay\\b|satin al|\\bbuy\\b|onayla|confirm"
+                    + "|transfer|havale|kaldir|remove|cikis|logout|sifirla|reset)");
 
     private LinearLayout chat;
     private ScrollView chatScroll;
@@ -136,6 +152,10 @@ public class MainActivity extends Activity implements RecognitionListener {
     private boolean wakeOn = false;
     private boolean proactiveOn = false;
     private boolean torchOn = false;
+
+    private String pendingSensitive = null;
+    private String approvedSensitive = null;
+    private volatile int lastHttpCode = -1;
 
     private SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -845,9 +865,22 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         addBubble(text, true);
 
-        if (!runCommand(text)) {
-            askAi(text);
+        // Hassas bir islem onay bekliyorsa: "evet" onayi acar, baska her sey iptal eder
+        String tn = norm(text);
+        if (pendingSensitive != null) {
+            if (tn.matches("^(evet|onayliyorum|onay|tamam|olur|gonder|yap|devam)\\b.*")) {
+                approvedSensitive = pendingSensitive;
+            } else {
+                pendingSensitive = null;
+                approvedSensitive = null;
+            }
         }
+
+        int words = text.split("\\s+").length;
+        if (words <= 5 && runCommand(text)) {
+            return;
+        }
+        askAi(text);
     }
 
     /* ============================ komut motoru ============================ */
@@ -884,7 +917,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
         if (has(t, "sen kimsin", "adin ne", "kimsin", "kendini tanit")) {
-            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Uygulama açma, arama, kamera, flaş, konum, not, alarm, ses ayarı ve sohbet işlerinizi yapabilirim.");
+            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Telefonunuzu kullanabilir, sorularınızı yanıtlayabilirim.");
             return true;
         }
         if (has(t, "tesekkur", "sag ol", "sagol", "eyvallah")) {
@@ -922,17 +955,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         // Pil
         if (has(t, "pil", "sarj", "batarya")) {
-            Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            if (b == null) {
-                say("Pil bilgisini okuyamadım efendim.");
-                return true;
-            }
-            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-            int pct = scale > 0 && level >= 0 ? (int) (level * 100f / scale) : -1;
-            int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-            boolean charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
-            say("Pil yüzde " + pct + " efendim, " + (charging ? "şarj oluyor." : "şarjda değil."));
+            say(batteryText());
             return true;
         }
 
@@ -1093,12 +1116,23 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
-            say("Efendim; uygulama açma, arama, kamera ve flaş, saat/tarih/pil/konum, not alma, alarm, ses ayarı ve nöbet modu işlerini yapabilirim.");
-            addBubble("WhatsApp'ı aç · Ahmet'i ara · kamerayı aç · flaşı aç · not al … · pil durumu · konumum neresi · sesi aç/kıs · nöbet modunu aç/kapat · ekranı temizle", false);
+            say("Efendim; uygulama açma, arama, mesaj, alarm, kamera ve flaş, not alma, ekranı okuma ve telefonu sizin yerinize kullanma işlerini yapabilirim. Düz cümlelerle söylemeniz yeterli.");
+            addBubble("WhatsApp'ı aç ve Ahmet'e merhaba yaz · annemi ara · yarın sabah 7'ye alarm kur · ekranda ne yazıyor · aşağı kaydır · geri git · nöbet modunu aç", false);
             return true;
         }
 
         return false;
+    }
+
+    private String batteryText() {
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b == null) return "Pil bilgisini okuyamadım efendim.";
+        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int pct = scale > 0 && level >= 0 ? (int) (level * 100f / scale) : -1;
+        int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        boolean charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
+        return "Pil yüzde " + pct + " efendim, " + (charging ? "şarj oluyor." : "şarjda değil.");
     }
 
     /* ============================ arama ============================ */
@@ -1117,7 +1151,15 @@ public class MainActivity extends Activity implements RecognitionListener {
                     Manifest.permission.CALL_PHONE}, REQ_CALL);
             return;
         }
-        String[] found = null;
+        String[] found = lookupContact(name);
+        if (found == null) {
+            say(name + " adında bir kişiyi rehberde bulamadım efendim.");
+            return;
+        }
+        placeCall(found[0], found[1]);
+    }
+
+    private String[] lookupContact(String name) {
         String[] variants = new String[]{
                 name,
                 name.length() > 2 ? name.substring(0, name.length() - 1) : null,
@@ -1125,14 +1167,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         };
         for (String v : variants) {
             if (v == null || v.trim().length() < 2) continue;
-            found = findContact(v.trim());
-            if (found != null) break;
+            String[] found = findContact(v.trim());
+            if (found != null) return found;
         }
-        if (found == null) {
-            say(name + " adında bir kişiyi rehberde bulamadım efendim.");
-            return;
-        }
-        placeCall(found[0], found[1]);
+        return null;
     }
 
     private String[] findContact(String q) {
@@ -1162,26 +1200,25 @@ public class MainActivity extends Activity implements RecognitionListener {
         return null;
     }
 
-    private void placeCall(String label, String number) {
+    private boolean startCall(String number) {
         String clean = number.replaceAll("[^0-9+*#]", "");
         Uri uri = Uri.fromParts("tel", clean, null);
         boolean canCall = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                 || checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
         try {
-            say(label + " aranıyor efendim.");
             Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, uri);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
-        } catch (SecurityException se) {
-            try {
-                Intent i = new Intent(Intent.ACTION_DIAL, uri);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-            } catch (Exception e) {
-                say("Arama başlatılamadı efendim.");
-            }
-        } catch (ActivityNotFoundException e) {
-            say("Arama uygulaması bulunamadı efendim.");
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void placeCall(String label, String number) {
+        say(label + " aranıyor efendim.");
+        if (!startCall(number)) {
+            say("Arama başlatılamadı efendim.");
         }
     }
 
@@ -1381,6 +1418,30 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
+    private String torchTool(boolean on) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
+            return "Kamera izni isteniyor; verildikten sonra tekrar söylenmeli.";
+        }
+        try {
+            CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
+            if (cm == null) return "Kamera servisi yok.";
+            for (String id : cm.getCameraIdList()) {
+                CameraCharacteristics ch = cm.getCameraCharacteristics(id);
+                Boolean flash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                if (flash != null && flash) {
+                    cm.setTorchMode(id, on);
+                    torchOn = on;
+                    return on ? "Flaş açıldı." : "Flaş kapatıldı.";
+                }
+            }
+            return "Bu cihazda flaş yok.";
+        } catch (Exception e) {
+            return "Flaş kontrol edilemedi.";
+        }
+    }
+
     private void findLocation(final boolean openMaps) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
@@ -1509,6 +1570,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 Runnable a = pendingAction;
                 pendingAction = null;
                 a.run();
+            } else if (all) {
+                say("İzinler verildi efendim, komutu tekrar söyleyin.");
             } else {
                 pendingAction = null;
                 say("Arama için rehber ve telefon izni gerekiyor efendim.");
@@ -1567,13 +1630,138 @@ public class MainActivity extends Activity implements RecognitionListener {
         prefs.edit().putString("notes", sb.toString()).apply();
     }
 
-    /* ============================ Gemini ============================ */
+    /* ============================ Gemini + araclar ============================ */
 
     private void checkAiStatus() {
         String key = BuildConfig.GEMINI_KEY;
         if (key == null || key.trim().isEmpty()) {
             addBubble("AI beyni: anahtar yok. Komutlar çalışıyor efendim; serbest sohbet için Gemini anahtarı gerekli.", false);
         }
+    }
+
+    private JSONObject str(String d) throws Exception {
+        return new JSONObject().put("type", "STRING").put("description", d);
+    }
+
+    private JSONObject integer(String d) throws Exception {
+        return new JSONObject().put("type", "INTEGER").put("description", d);
+    }
+
+    private JSONObject bool(String d) throws Exception {
+        return new JSONObject().put("type", "BOOLEAN").put("description", d);
+    }
+
+    private JSONObject fn(String name, String desc, JSONObject props, String... required) throws Exception {
+        JSONObject f = new JSONObject().put("name", name).put("description", desc);
+        if (props != null && props.length() > 0) {
+            JSONObject params = new JSONObject().put("type", "OBJECT").put("properties", props);
+            if (required.length > 0) {
+                JSONArray req = new JSONArray();
+                for (String r : required) req.put(r);
+                params.put("required", req);
+            }
+            f.put("parameters", params);
+        }
+        return f;
+    }
+
+    private JSONArray buildTools() throws Exception {
+        JSONArray d = new JSONArray();
+        d.put(fn("call_contact", "Rehberdeki bir kişiyi ya da bir telefon numarasını arar.",
+                new JSONObject().put("name", str("Kişi adı veya telefon numarası")), "name"));
+        d.put(fn("open_app", "Telefonda yüklü bir uygulamayı adıyla açar.",
+                new JSONObject().put("app", str("Uygulama adı, örn. WhatsApp")), "app"));
+        d.put(fn("set_alarm", "Belirli bir saate alarm kurar.",
+                new JSONObject()
+                        .put("hour", integer("Saat, 0-23"))
+                        .put("minute", integer("Dakika, 0-59"))
+                        .put("label", str("Alarm etiketi")), "hour", "minute"));
+        d.put(fn("compose_sms", "Bir kişiye SMS taslağı hazırlar ve mesaj uygulamasını açar. Göndermez.",
+                new JSONObject()
+                        .put("to", str("Kişi adı veya numara"))
+                        .put("text", str("Mesaj metni")), "to", "text"));
+        d.put(fn("search_web", "Google'da arama yapar.",
+                new JSONObject().put("query", str("Arama metni")), "query"));
+        d.put(fn("flashlight", "El fenerini açar ya da kapatır.",
+                new JSONObject().put("on", bool("Açmak için true")), "on"));
+        d.put(fn("get_battery", "Pil seviyesini ve şarj durumunu söyler.", null));
+        d.put(fn("save_note", "Kullanıcı için bir not kaydeder.",
+                new JSONObject().put("text", str("Not metni")), "text"));
+        d.put(fn("read_screen", "O an ekranda görünen yazıları okur. * ile başlayan satırlar tıklanabilir.", null));
+        d.put(fn("click_on_screen", "Ekranda verilen yazıya sahip öğeye dokunur. Önce read_screen ile görünen yazıyı öğren.",
+                new JSONObject().put("text", str("Öğenin ekrandaki yazısı")), "text"));
+        d.put(fn("type_text", "Ekranda seçili ya da ilk yazı alanına metin yazar.",
+                new JSONObject().put("text", str("Yazılacak metin")), "text"));
+        d.put(fn("scroll_screen", "Ekranı kaydırır.",
+                new JSONObject().put("direction", str("down veya up")), "direction"));
+        d.put(fn("press_key", "Sistem tuşuna basar.",
+                new JSONObject().put("key", str("back, home, recents, notifications veya enter")), "key"));
+        return new JSONArray().put(new JSONObject().put("functionDeclarations", d));
+    }
+
+    private JSONObject callGemini(JSONArray contents) {
+        HttpURLConnection c = null;
+        try {
+            String sys = SYSTEM_PROMPT + " Şu an: "
+                    + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date()) + ".";
+            JSONObject body = new JSONObject();
+            body.put("contents", contents);
+            body.put("systemInstruction", new JSONObject()
+                    .put("parts", new JSONArray().put(new JSONObject().put("text", sys))));
+            body.put("tools", buildTools());
+
+            c = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(40000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            c.setRequestProperty("x-goog-api-key", BuildConfig.GEMINI_KEY);
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(payload.length);
+
+            OutputStream os = c.getOutputStream();
+            os.write(payload);
+            os.flush();
+            os.close();
+
+            int code = c.getResponseCode();
+            lastHttpCode = code;
+            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String resp = readAll(is);
+            if (code == 200 && resp != null && !resp.trim().isEmpty()) {
+                return new JSONObject(resp);
+            }
+            Log.w(TAG, "gemini " + code + ": " + resp);
+        } catch (Exception e) {
+            Log.w(TAG, "ai error", e);
+        } finally {
+            if (c != null) {
+                try {
+                    c.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private String runToolOnMain(final String name, final JSONObject args) {
+        final String[] out = new String[]{"Zaman aşımına uğradı."};
+        final CountDownLatch latch = new CountDownLatch(1);
+        main.post(() -> {
+            try {
+                out[0] = executeTool(name, args);
+            } catch (Exception e) {
+                out[0] = "Hata: " + e.getMessage();
+            }
+            latch.countDown();
+        });
+        try {
+            latch.await(12, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return out[0];
     }
 
     private void askAi(final String text) {
@@ -1583,9 +1771,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         setState(2);
 
         new Thread(() -> {
-            String reply = null;
-            int code = -1;
-            HttpURLConnection c = null;
+            String finalText = null;
+            lastHttpCode = -1;
             try {
                 JSONArray contents = new JSONArray();
                 for (String[] m : history) {
@@ -1594,50 +1781,70 @@ public class MainActivity extends Activity implements RecognitionListener {
                     o.put("parts", new JSONArray().put(new JSONObject().put("text", m[1])));
                     contents.put(o);
                 }
-                JSONObject body = new JSONObject();
-                body.put("contents", contents);
-                body.put("systemInstruction", new JSONObject()
-                        .put("parts", new JSONArray().put(new JSONObject().put("text", SYSTEM_PROMPT))));
 
-                c = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
-                c.setRequestMethod("POST");
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(40000);
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                c.setRequestProperty("x-goog-api-key", BuildConfig.GEMINI_KEY);
-                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(payload.length);
+                for (int step = 0; step < 10; step++) {
+                    JSONObject resp = callGemini(contents);
+                    if (resp == null) break;
 
-                OutputStream os = c.getOutputStream();
-                os.write(payload);
-                os.flush();
-                os.close();
+                    JSONArray cands = resp.optJSONArray("candidates");
+                    JSONObject content = (cands != null && cands.length() > 0)
+                            ? cands.getJSONObject(0).optJSONObject("content") : null;
+                    JSONArray parts = content != null ? content.optJSONArray("parts") : null;
+                    if (parts == null) break;
 
-                code = c.getResponseCode();
-                InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-                String resp = readAll(is);
-                if (code == 200 && resp != null && !resp.trim().isEmpty()) {
-                    reply = new JSONObject(resp)
-                            .getJSONArray("candidates").getJSONObject(0)
-                            .getJSONObject("content").getJSONArray("parts")
-                            .getJSONObject(0).getString("text");
-                } else {
-                    Log.w(TAG, "gemini " + code + ": " + resp);
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "ai error", e);
-            } finally {
-                if (c != null) {
-                    try {
-                        c.disconnect();
-                    } catch (Exception ignored) {
+                    List<JSONObject> calls = new ArrayList<>();
+                    StringBuilder txt = new StringBuilder();
+                    for (int i = 0; i < parts.length(); i++) {
+                        JSONObject p = parts.getJSONObject(i);
+                        if (p.has("functionCall")) {
+                            calls.add(p.getJSONObject("functionCall"));
+                        } else if (p.has("text") && !p.optBoolean("thought", false)) {
+                            txt.append(p.getString("text"));
+                        }
+                    }
+
+                    if (calls.isEmpty()) {
+                        finalText = txt.toString();
+                        break;
+                    }
+
+                    content.put("role", "model");
+                    contents.put(content);
+
+                    JSONArray respParts = new JSONArray();
+                    boolean screenAction = false;
+                    for (JSONObject call : calls) {
+                        final String name = call.optString("name");
+                        JSONObject args = call.optJSONObject("args");
+                        if (args == null) args = new JSONObject();
+                        runOnUiThread(() -> {
+                            if (!destroyed && subText != null) subText.setText("İşlem yapıyorum efendim…");
+                        });
+                        String result = runToolOnMain(name, args);
+                        Log.d(TAG, "tool " + name + " -> " + result);
+                        respParts.put(new JSONObject().put("functionResponse", new JSONObject()
+                                .put("name", name)
+                                .put("response", new JSONObject().put("result", result))));
+                        if (name.equals("click_on_screen") || name.equals("type_text")
+                                || name.equals("scroll_screen") || name.equals("press_key")
+                                || name.equals("open_app")) {
+                            screenAction = true;
+                        }
+                    }
+                    contents.put(new JSONObject().put("role", "user").put("parts", respParts));
+                    if (screenAction) {
+                        try {
+                            Thread.sleep(1200);
+                        } catch (InterruptedException ignored) {
+                        }
                     }
                 }
+            } catch (Exception e) {
+                Log.w(TAG, "ai loop error", e);
             }
 
-            final String r = reply == null ? null : reply.replace("*", "").replace("#", "").trim();
-            final int httpCode = code;
+            final String r = finalText == null ? null : finalText.replace("*", "").replace("#", "").trim();
+            final int httpCode = lastHttpCode;
             runOnUiThread(() -> {
                 if (destroyed) return;
                 setState(0);
@@ -1653,6 +1860,174 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             });
         }).start();
+    }
+
+    private String executeTool(String name, JSONObject a) {
+        switch (name) {
+            case "call_contact":
+                return toolCall(a.optString("name"));
+            case "open_app":
+                return toolOpenApp(a.optString("app"));
+            case "set_alarm": {
+                int h = a.optInt("hour", -1);
+                int mi = a.optInt("minute", 0);
+                if (h < 0 || h > 23 || mi < 0 || mi > 59) return "Geçersiz saat.";
+                try {
+                    Intent i = new Intent(AlarmClock.ACTION_SET_ALARM)
+                            .putExtra(AlarmClock.EXTRA_HOUR, h)
+                            .putExtra(AlarmClock.EXTRA_MINUTES, mi)
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "Jarvis"))
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    return String.format(Locale.US, "Alarm %02d:%02d için kuruldu.", h, mi);
+                } catch (Exception e) {
+                    return "Alarm kurulamadı.";
+                }
+            }
+            case "compose_sms":
+                return toolSms(a.optString("to"), a.optString("text"));
+            case "search_web":
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/search?q=" + Uri.encode(a.optString("query"))));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    return "Arama açıldı.";
+                } catch (Exception e) {
+                    return "Tarayıcı açılamadı.";
+                }
+            case "flashlight":
+                return torchTool(a.optBoolean("on", true));
+            case "get_battery":
+                return batteryText();
+            case "save_note": {
+                String note = a.optString("text").trim();
+                if (note.isEmpty()) return "Not boş.";
+                String stamp = new SimpleDateFormat("dd.MM HH:mm", new Locale("tr", "TR")).format(new Date());
+                notes.add(new String[]{note, stamp});
+                saveNotes();
+                return "Not kaydedildi.";
+            }
+            case "read_screen": {
+                ScreenService s = ScreenService.instance;
+                if (s == null) return NO_ACCESS;
+                return s.readScreen();
+            }
+            case "click_on_screen": {
+                ScreenService s = ScreenService.instance;
+                if (s == null) return NO_ACCESS;
+                String txt = a.optString("text");
+                String nt = norm(txt);
+                if (SENSITIVE.matcher(nt).find()) {
+                    String ap = approvedSensitive == null ? null : norm(approvedSensitive);
+                    if (ap != null && (nt.contains(ap) || ap.contains(nt))) {
+                        approvedSensitive = null;
+                        pendingSensitive = null;
+                    } else {
+                        pendingSensitive = txt;
+                        return "DURDURULDU: Bu hassas bir işlem. Kullanıcıdan sözlü onay iste ve onay gelene kadar tekrar deneme.";
+                    }
+                }
+                return s.click(txt) ? "Tıklandı." : "Bu yazıya sahip tıklanabilir öğe bulunamadı.";
+            }
+            case "type_text": {
+                ScreenService s = ScreenService.instance;
+                if (s == null) return NO_ACCESS;
+                return s.type(a.optString("text"));
+            }
+            case "scroll_screen": {
+                ScreenService s = ScreenService.instance;
+                if (s == null) return NO_ACCESS;
+                boolean down = !"up".equalsIgnoreCase(a.optString("direction"));
+                return s.scroll(down) ? "Kaydırıldı." : "Kaydırılabilir alan bulunamadı.";
+            }
+            case "press_key": {
+                ScreenService s = ScreenService.instance;
+                if (s == null) return NO_ACCESS;
+                return s.press(a.optString("key"));
+            }
+            default:
+                return "Bilinmeyen araç: " + name;
+        }
+    }
+
+    private String toolCall(String name) {
+        String digits = name.replaceAll("[\\s\\-()]", "");
+        if (digits.matches("\\+?\\d{5,}")) {
+            return startCall(digits) ? "Arama başlatıldı." : "Arama başlatılamadı.";
+        }
+        if (!hasCallPermissions()) {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.CALL_PHONE}, REQ_CALL);
+            return "Rehber ve telefon izni isteniyor; kullanıcı verdikten sonra komut tekrar söylenmeli.";
+        }
+        String[] found = lookupContact(name.replace("'", "").trim());
+        if (found == null) return "Rehberde '" + name + "' adlı kişi bulunamadı.";
+        return startCall(found[1]) ? found[0] + " aranıyor." : "Arama başlatılamadı.";
+    }
+
+    private String toolSms(String to, String text) {
+        String number = to.replaceAll("[\\s\\-()]", "");
+        String label = to;
+        if (!number.matches("\\+?\\d{5,}")) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_CONTACTS,
+                        Manifest.permission.CALL_PHONE}, REQ_CALL);
+                return "Rehber izni isteniyor; verildikten sonra komut tekrar söylenmeli.";
+            }
+            String[] found = lookupContact(to.replace("'", "").trim());
+            if (found == null) return "Rehberde '" + to + "' adlı kişi bulunamadı.";
+            number = found[1];
+            label = found[0];
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number));
+            i.putExtra("sms_body", text);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return label + " için mesaj taslağı hazırlandı, gönderilmedi.";
+        } catch (Exception e) {
+            return "Mesaj uygulaması açılamadı.";
+        }
+    }
+
+    private String toolOpenApp(String appName) {
+        String n = norm(appName);
+        if (n.isEmpty()) return "Uygulama adı boş.";
+        PackageManager pm = getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String bestPkg = null;
+        String bestLabel = null;
+        int bestScore = 0;
+        try {
+            for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                String label = String.valueOf(ri.loadLabel(pm));
+                String nl = norm(label);
+                if (nl.isEmpty()) continue;
+                int score = nl.equals(n) ? 3 : (nl.startsWith(n) ? 2 : ((nl.contains(n) || n.contains(nl)) ? 1 : 0));
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestPkg = ri.activityInfo.packageName;
+                    bestLabel = label;
+                }
+            }
+        } catch (Exception e) {
+            return "Uygulama listesi okunamadı.";
+        }
+        if (bestPkg == null) return "'" + appName + "' adlı uygulama bulunamadı.";
+        try {
+            Intent li = pm.getLaunchIntentForPackage(bestPkg);
+            if (li == null) return bestLabel + " açılamadı.";
+            li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(li);
+            return bestLabel + " açıldı.";
+        } catch (Exception e) {
+            return bestLabel + " açılamadı.";
+        }
     }
 
     private String readAll(InputStream is) {
@@ -1760,6 +2135,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         });
         ll.addView(permListener);
 
+        Button permAccess = smallButton("TAM KONTROL (ERİŞİLEBİLİRLİK)");
+        permAccess.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Ayar ekranı açılamadı.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        ll.addView(permAccess);
+
         Button appSettings = smallButton("UYGULAMA AYARLARI");
         appSettings.setOnClickListener(v -> {
             Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
@@ -1769,7 +2154,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.3 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.4 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
@@ -1832,6 +2217,167 @@ public class MainActivity extends Activity implements RecognitionListener {
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTextSize(18f);
             canvas.drawText("J.A.R.V.I.S", cx, cy + 7f, paint);
+        }
+    }
+
+    /* ============================ ekran kontrol servisi (iç sınıf) ============================ */
+
+    public static class ScreenService extends AccessibilityService {
+
+        public static ScreenService instance;
+
+        @Override
+        protected void onServiceConnected() {
+            super.onServiceConnected();
+            instance = this;
+        }
+
+        @Override
+        public void onAccessibilityEvent(AccessibilityEvent event) {
+        }
+
+        @Override
+        public void onInterrupt() {
+        }
+
+        @Override
+        public boolean onUnbind(Intent intent) {
+            instance = null;
+            return super.onUnbind(intent);
+        }
+
+        @Override
+        public void onDestroy() {
+            instance = null;
+            super.onDestroy();
+        }
+
+        public String readScreen() {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return "Ekran okunamadı.";
+            StringBuilder sb = new StringBuilder();
+            CharSequence pkg = root.getPackageName();
+            sb.append("Uygulama: ").append(pkg == null ? "?" : pkg).append("\n");
+            collect(root, sb, false);
+            if (sb.length() < 30) sb.append("(okunabilir yazı yok)");
+            return sb.toString();
+        }
+
+        private void collect(AccessibilityNodeInfo node, StringBuilder sb, boolean parentClickable) {
+            if (node == null || sb.length() > 3500) return;
+            if (!node.isVisibleToUser()) return;
+
+            CharSequence t = node.getText();
+            CharSequence d = node.getContentDescription();
+            boolean clickable = node.isClickable();
+            String label = (t != null && t.length() > 0) ? t.toString() : (d != null ? d.toString() : "");
+            if (node.isPassword()) label = "[şifre alanı]";
+            if (label.length() > 120) label = label.substring(0, 120);
+
+            if (!label.isEmpty()) {
+                sb.append((clickable || parentClickable) ? "* " : "- ").append(label.replace("\n", " "));
+                if (node.isEditable()) sb.append(" [yazı alanı]");
+                sb.append("\n");
+            } else if (node.isEditable()) {
+                sb.append("- [boş yazı alanı]\n");
+            }
+
+            for (int i = 0; i < node.getChildCount(); i++) {
+                collect(node.getChild(i), sb, clickable || parentClickable);
+            }
+        }
+
+        public boolean click(String text) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null || text == null || text.trim().isEmpty()) return false;
+            List<AccessibilityNodeInfo> list = root.findAccessibilityNodeInfosByText(text);
+            if (list == null) return false;
+            for (AccessibilityNodeInfo n : list) {
+                if (n == null || !n.isVisibleToUser()) continue;
+                AccessibilityNodeInfo c = n;
+                while (c != null && !c.isClickable()) {
+                    c = c.getParent();
+                }
+                if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public String type(String text) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return "Ekran okunamadı.";
+            AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (f == null || !f.isEditable()) f = findEditable(root);
+            if (f == null) return "Yazı alanı bulunamadı.";
+            if (f.isPassword()) return "Şifre alanına yazmayı reddettim.";
+            f.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Yazıldı." : "Yazılamadı.";
+        }
+
+        private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node) {
+            if (node == null) return null;
+            if (node.isEditable() && node.isVisibleToUser()) return node;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo r = findEditable(node.getChild(i));
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node) {
+            if (node == null) return null;
+            if (node.isScrollable() && node.isVisibleToUser()) return node;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo r = findScrollable(node.getChild(i));
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        public boolean scroll(boolean down) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            AccessibilityNodeInfo s = findScrollable(root);
+            if (s == null) return false;
+            return s.performAction(down
+                    ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        }
+
+        public String press(String key) {
+            String k = key == null ? "" : key.toLowerCase(Locale.US).trim();
+            boolean ok;
+            switch (k) {
+                case "back":
+                    ok = performGlobalAction(GLOBAL_ACTION_BACK);
+                    break;
+                case "home":
+                    ok = performGlobalAction(GLOBAL_ACTION_HOME);
+                    break;
+                case "recents":
+                    ok = performGlobalAction(GLOBAL_ACTION_RECENTS);
+                    break;
+                case "notifications":
+                    ok = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                    break;
+                case "enter": {
+                    ok = false;
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        AccessibilityNodeInfo root = getRootInActiveWindow();
+                        AccessibilityNodeInfo f = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                        if (f != null) {
+                            ok = f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                        }
+                    }
+                    break;
+                }
+                default:
+                    return "Bilinmeyen tuş.";
+            }
+            return ok ? "Tuşa basıldı." : "Tuşa basılamadı.";
         }
     }
 
@@ -2036,4 +2582,4 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
     }
-            }
+                }
