@@ -107,7 +107,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int C_CARD = 0xFF16070A;
 
     private static final String GEMINI_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
     private static final String SYSTEM_PROMPT =
             "Sen J.A.R.V.I.S.'sin: kibar, zeki, hafif esprili, soğukkanlı bir Türkçe sesli asistansın. "
                     + "Kullanıcıya 'efendim' diye hitap et. Sorulan sorulara doğrudan, net ve tatmin edici cevap ver; "
