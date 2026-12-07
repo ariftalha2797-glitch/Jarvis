@@ -10,6 +10,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -90,6 +91,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -126,8 +128,15 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final String NO_ACCESS =
             "Erişilebilirlik izni kapalı. Kullanıcının Ayarlar'dan Jarvis'e tam kontrol izni vermesi gerekiyor.";
     private static final Pattern SENSITIVE = Pattern.compile(
-            "(gonder|\\bsend\\b|\\bsil\\b|delete|\\bode\\b|odeme|\\bpay\\b|satin al|\\bbuy\\b|onayla|confirm"
-                    + "|transfer|havale|kaldir|remove|cikis|logout|sifirla|reset)");
+            "(\\bgonder\\b|\\bgonderiyorum\\b|\\bsend\\b|\\bsil\\b|\\bsiliyorum\\b|\\bdelete\\b"
+                    + "|\\bode\\b|\\bodeme\\b|\\bpay\\b|\\bsatin al\\b|\\bbuy\\b|\\bonayla\\b|\\bconfirm\\b"
+                    + "|\\btransfer\\b|\\bhavale\\b|\\bkaldir\\b|\\bremove\\b|\\bcikis\\b|\\blogout\\b"
+                    + "|\\bsifirla\\b|\\breset\\b)");
+
+    private static final Pattern WAKE_NORM =
+            Pattern.compile("\\b[jcg]ar[vw][iu][sz]\\w*");
+    private static final Pattern WAKE_RAW =
+            Pattern.compile("(?iu)\\b[jcgç]ar[vw][iıu][sszş]\\w*[,:\\s]*");
 
     private LinearLayout chat;
     private ScrollView chatScroll;
@@ -156,6 +165,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private String pendingSensitive = null;
     private String approvedSensitive = null;
     private volatile int lastHttpCode = -1;
+    private final AtomicInteger aiGeneration = new AtomicInteger(0);
 
     private SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -196,6 +206,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        aiGeneration.incrementAndGet();
         main.removeCallbacksAndMessages(null);
         releaseRecognizer();
         abandonTtsAudioFocus();
@@ -306,6 +317,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         Button stop = smallButton("DUR");
         stop.setOnClickListener(v -> {
+            aiGeneration.incrementAndGet();
             stopListening();
             speakingNow = false;
             abandonTtsAudioFocus();
@@ -818,12 +830,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     public void onEvent(int eventType, Bundle params) {
     }
 
-    // "Jarvis" kelimesinin yanlis duyulan hallerini de yakalar: jarviz, carvis, carviz, garvis, jarvus...
-    private static final Pattern WAKE_NORM =
-            Pattern.compile("\\b[jcg]ar[vw][iu][sz]\\w*");
-    private static final Pattern WAKE_RAW =
-            Pattern.compile("(?iu)\\b[jcgç]ar[vw][iıu][sszş]\\w*[,:\\s]*");
-
     private void onHeard(String text) {
         if (wakeOn && !awaitingCommand) {
             String t = norm(text);
@@ -865,7 +871,6 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         addBubble(text, true);
 
-        // Hassas bir islem onay bekliyorsa: "evet" onayi acar, baska her sey iptal eder
         String tn = norm(text);
         if (pendingSensitive != null) {
             if (tn.matches("^(evet|onayliyorum|onay|tamam|olur|gonder|yap|devam)\\b.*")) {
@@ -911,7 +916,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         String t = norm(raw);
         Log.d(TAG, "runCommand: raw=\"" + raw + "\" norm=\"" + t + "\"");
 
-        // Selamlama / kimlik
         if (t.matches("^(selam|merhaba|hey|gunaydin|iyi aksamlar|iyi geceler|alo)\\b.*") || t.equals("jarvis")) {
             say("Efendim, hoş geldiniz. Emrinizdeyim.");
             return true;
@@ -925,7 +929,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Proaktif mod
         if (has(t, "proaktif", "nobet modu")) {
             boolean off = has(t, "kapat", "durdur", "iptal");
             setProactive(!off);
@@ -933,7 +936,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Sohbet ekranını temizle
         if (has(t, "ekrani temizle", "sohbeti temizle", "konusmayi temizle")) {
             if (chat != null) chat.removeAllViews();
             history.clear();
@@ -941,7 +943,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Saat / tarih
         if (has(t, "saat kac", "saati soyle") || t.equals("saat") || t.startsWith("saat ")) {
             String s = new SimpleDateFormat("HH:mm", new Locale("tr", "TR")).format(new Date());
             say("Saat " + s + " efendim.");
@@ -953,13 +954,11 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Pil
         if (has(t, "pil", "sarj", "batarya")) {
             say(batteryText());
             return true;
         }
 
-        // Ses seviyesi kontrolü
         if (has(t, "sesi ac", "sesi yukselt", "sesi arttir")) {
             adjustVolume(true);
             return true;
@@ -969,25 +968,21 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Alarm / zamanlayıcı
         if (has(t, "alarm kur", "alarm ac", "zamanlayici", "kronometre")) {
             openAlarmApp(t);
             return true;
         }
 
-        // Fotoğraf / kamera
         if (has(t, "fotograf cek", "resim cek", "selfie", "foto cek", "kamera ac", "kamerayi ac", "kamerayi baslat") || t.equals("kamera")) {
             takePhoto();
             return true;
         }
 
-        // Flas / fener
         if (has(t, "flas", "fener", "isigi ac", "isigi kapat", "el feneri")) {
             toggleTorch();
             return true;
         }
 
-        // Konum
         if (has(t, "haritada goster", "haritayi ac")) {
             findLocation(true);
             return true;
@@ -997,7 +992,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Notlar
         if (has(t, "not al", "not et", "kaydet")) {
             String note = raw.replaceAll("(?iu).*?(not\\s+al|not\\s+et)[\\s:]*", "").trim();
             if (note.isEmpty()) {
@@ -1036,7 +1030,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Saka
         if (has(t, "saka", "fikra")) {
             String[] jokes = {
                     "Efendim, yapay zekâlar tatil yapmaz; çünkü sürekli işlem halindedir.",
@@ -1047,7 +1040,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Muzik / sarki
         if (has(t, "muzik ac", "sarki ac", "muzik cal", "sarki cal")) {
             String track = raw.replaceAll("(?iu).*?(müzik|muzik|şarkı|sarki)\\s*(aç|ac|çal|cal)?\\s*", "").trim();
             openUrl(track.isEmpty()
@@ -1057,7 +1049,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Arama (web)
         Matcher m = Pattern
                 .compile("(youtube'?da|youtube|google'?da|googleda|internette)\\s+(.+)")
                 .matcher(t);
@@ -1072,7 +1063,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        // Telefon aramasi: "Ahmet'i ara", "annemi ara", "05321234567 ara"
         Matcher callM = Pattern
                 .compile("(?iu)^(.*?)\\s*(?<![\\p{L}])ara(?:r\\s+m[ıi]s[ıi]n)?\\s*$")
                 .matcher(raw.trim());
@@ -1090,7 +1080,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Mesaj
         Matcher num = Pattern.compile("(\\d[\\d\\s]{5,})").matcher(raw);
         String number = num.find() ? num.group(1).replaceAll("\\s+", "") : null;
         if (has(t, "mesaj at", "sms at", "sms gonder")) {
@@ -1103,7 +1092,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        // Uygulama acma
         boolean wantsOpen = has(t, "ac", "baslat", "calistir", "gir", "uygulamasi", "uygulamayi");
         for (Map.Entry<String, String[]> e : APPS.entrySet()) {
             String keyNorm = norm(e.getKey());
@@ -1764,7 +1752,24 @@ public class MainActivity extends Activity implements RecognitionListener {
         return out[0];
     }
 
+    private String cleanSpokenText(String raw) {
+        if (raw == null) return null;
+        return raw
+                .replace("```", "")
+                .replace("*", "")
+                .replace("#", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
     private void askAi(final String text) {
+        String key = BuildConfig.GEMINI_KEY;
+        if (key == null || key.trim().isEmpty()) {
+            say("Gemini anahtarı tanımlı değil efendim.");
+            return;
+        }
+
+        final int gen = aiGeneration.incrementAndGet();
         history.add(new String[]{"user", text});
         if (history.size() > 12) history.remove(0);
         if (subText != null) subText.setText("Düşünüyorum efendim…");
@@ -1783,8 +1788,9 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
 
                 for (int step = 0; step < 10; step++) {
+                    if (destroyed || gen != aiGeneration.get()) return;
                     JSONObject resp = callGemini(contents);
-                    if (resp == null) break;
+                    if (resp == null || destroyed || gen != aiGeneration.get()) break;
 
                     JSONArray cands = resp.optJSONArray("candidates");
                     JSONObject content = (cands != null && cands.length() > 0)
@@ -1814,11 +1820,14 @@ public class MainActivity extends Activity implements RecognitionListener {
                     JSONArray respParts = new JSONArray();
                     boolean screenAction = false;
                     for (JSONObject call : calls) {
+                        if (destroyed || gen != aiGeneration.get()) return;
                         final String name = call.optString("name");
                         JSONObject args = call.optJSONObject("args");
                         if (args == null) args = new JSONObject();
                         runOnUiThread(() -> {
-                            if (!destroyed && subText != null) subText.setText("İşlem yapıyorum efendim…");
+                            if (!destroyed && gen == aiGeneration.get() && subText != null) {
+                                subText.setText("İşlem yapıyorum efendim…");
+                            }
                         });
                         String result = runToolOnMain(name, args);
                         Log.d(TAG, "tool " + name + " -> " + result);
@@ -1843,10 +1852,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                 Log.w(TAG, "ai loop error", e);
             }
 
-            final String r = finalText == null ? null : finalText.replace("*", "").replace("#", "").trim();
+            if (destroyed || gen != aiGeneration.get()) return;
+            final String r = cleanSpokenText(finalText);
             final int httpCode = lastHttpCode;
             runOnUiThread(() -> {
-                if (destroyed) return;
+                if (destroyed || gen != aiGeneration.get()) return;
                 setState(0);
                 if (r != null && !r.isEmpty()) {
                     history.add(new String[]{"assistant", r});
@@ -1890,7 +1900,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             case "search_web":
                 try {
                     Intent i = new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://www.google.com/search?q=" + Uri.encode(a.optString("query"))));
+                            Uri.parse("[https://www.google.com/search?q=](https://www.google.com/search?q=)" + Uri.encode(a.optString("query"))));
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
                     return "Arama açıldı.";
@@ -2220,7 +2230,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    /* ============================ ekran kontrol servisi (iç sınıf) ============================ */
+    /* ============================ ekran kontrol servisi (ic sinif) ============================ */
 
     public static class ScreenService extends AccessibilityService {
 
@@ -2258,13 +2268,13 @@ public class MainActivity extends Activity implements RecognitionListener {
             StringBuilder sb = new StringBuilder();
             CharSequence pkg = root.getPackageName();
             sb.append("Uygulama: ").append(pkg == null ? "?" : pkg).append("\n");
-            collect(root, sb, false);
+            collect(root, sb, false, 0);
             if (sb.length() < 30) sb.append("(okunabilir yazı yok)");
             return sb.toString();
         }
 
-        private void collect(AccessibilityNodeInfo node, StringBuilder sb, boolean parentClickable) {
-            if (node == null || sb.length() > 3500) return;
+        private void collect(AccessibilityNodeInfo node, StringBuilder sb, boolean parentClickable, int depth) {
+            if (node == null || sb.length() > 3500 || depth > 28) return;
             if (!node.isVisibleToUser()) return;
 
             CharSequence t = node.getText();
@@ -2283,7 +2293,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
 
             for (int i = 0; i < node.getChildCount(); i++) {
-                collect(node.getChild(i), sb, clickable || parentClickable);
+                collect(node.getChild(i), sb, clickable || parentClickable, depth + 1);
             }
         }
 
@@ -2309,7 +2319,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return "Ekran okunamadı.";
             AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (f == null || !f.isEditable()) f = findEditable(root);
+            if (f == null || !f.isEditable()) f = findEditable(root, 0);
             if (f == null) return "Yazı alanı bulunamadı.";
             if (f.isPassword()) return "Şifre alanına yazmayı reddettim.";
             f.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
@@ -2318,21 +2328,21 @@ public class MainActivity extends Activity implements RecognitionListener {
             return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Yazıldı." : "Yazılamadı.";
         }
 
-        private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node) {
-            if (node == null) return null;
+        private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node, int depth) {
+            if (node == null || depth > 28) return null;
             if (node.isEditable() && node.isVisibleToUser()) return node;
             for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo r = findEditable(node.getChild(i));
+                AccessibilityNodeInfo r = findEditable(node.getChild(i), depth + 1);
                 if (r != null) return r;
             }
             return null;
         }
 
-        private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node) {
-            if (node == null) return null;
+        private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node, int depth) {
+            if (node == null || depth > 28) return null;
             if (node.isScrollable() && node.isVisibleToUser()) return node;
             for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo r = findScrollable(node.getChild(i));
+                AccessibilityNodeInfo r = findScrollable(node.getChild(i), depth + 1);
                 if (r != null) return r;
             }
             return null;
@@ -2340,7 +2350,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         public boolean scroll(boolean down) {
             AccessibilityNodeInfo root = getRootInActiveWindow();
-            AccessibilityNodeInfo s = findScrollable(root);
+            AccessibilityNodeInfo s = findScrollable(root, 0);
             if (s == null) return false;
             return s.performAction(down
                     ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
@@ -2381,7 +2391,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    /* ============================ nöbet servisi (iç sınıf) ============================ */
+    /* ============================ nobet servisi (ic sinif) ============================ */
 
     public static class JarvisService extends Service implements TextToSpeech.OnInitListener {
 
@@ -2479,11 +2489,11 @@ public class MainActivity extends Activity implements RecognitionListener {
         };
 
         private void checkCalendar() {
-            if (!hasPerm(android.Manifest.permission.READ_CALENDAR)) return;
+            if (!hasPerm(Manifest.permission.READ_CALENDAR)) return;
             long now = System.currentTimeMillis();
             Uri.Builder b = CalendarContract.Instances.CONTENT_URI.buildUpon();
-            android.content.ContentUris.appendId(b, now);
-            android.content.ContentUris.appendId(b, now + 30 * 60_000L);
+            ContentUris.appendId(b, now);
+            ContentUris.appendId(b, now + 30 * 60_000L);
             Cursor c = null;
             try {
                 c = getContentResolver().query(b.build(),
@@ -2507,7 +2517,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         private void checkWeather() {
-            if (!hasPerm(android.Manifest.permission.ACCESS_COARSE_LOCATION)) return;
+            if (!hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) return;
             LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
             Location loc = null;
             try {
@@ -2521,7 +2531,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             final double lon = loc.getLongitude();
             new Thread(() -> {
                 try {
-                    URL u = new URL("https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                    URL u = new URL("[https://api.open-meteo.com/v1/forecast?latitude=](https://api.open-meteo.com/v1/forecast?latitude=)" + lat
                             + "&longitude=" + lon
                             + "&hourly=precipitation_probability&forecast_hours=3&timezone=auto");
                     BufferedReader r = new BufferedReader(new InputStreamReader(u.openStream()));
@@ -2582,4 +2592,4 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
     }
-                }
+}
