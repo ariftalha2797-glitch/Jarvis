@@ -110,7 +110,8 @@ public class MainActivity extends Activity implements RecognitionListener {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
     private static final String SYSTEM_PROMPT =
             "Sen J.A.R.V.I.S.'sin: kibar, zeki, hafif esprili, soğukkanlı bir Türkçe sesli asistansın. "
-                    + "Kullanıcıya 'efendim' diye hitap et. Cevapların kısa olsun, çünkü sesli dinleniyor. "
+                    + "Kullanıcıya 'efendim' diye hitap et. Sorulan sorulara doğrudan, net ve anlaşılır cevap ver; "
+                    + "cevapların kısa olsun çünkü sesli dinleniyor. "
                     + "Liste, başlık, yıldız ya da markdown kullanma. Önce sonucu söyle, gerekirse sonra kısaca açıkla. "
                     + "Kullanıcının Android telefonunu kontrol edebilen araçların var; bir iş telefonda yapılabiliyorsa soru sormadan aracı kullan. "
                     + "Ekranla ilgili işlerde önce read_screen ile ekranı oku, sonra adım adım ilerle ve her adımdan sonra sonucu kontrol et. "
@@ -190,10 +191,22 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         buildUi();
         initTts();
-        addBubble("Efendim, emrinizdeyim. Mikrofona dokunun ya da yazın.", false);
+        addBubble("Efendim, emrinizdeyim. Sorularınızı sorabilir, komut verebilir veya yazabilirsiniz.", false);
         setState(0);
         checkAiStatus();
         if (proactiveOn) startProactive();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!destroyed && wakeOn && !listening && !speakingNow) {
+            main.postDelayed(() -> {
+                if (!destroyed && wakeOn && !listening && !speakingNow) {
+                    startListening();
+                }
+            }, 400L);
+        }
     }
 
     @Override
@@ -266,7 +279,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         inputRow.setPadding(0, dp(8), 0, dp(6));
 
         input = new EditText(this);
-        input.setHint("Yazın efendim…");
+        input.setHint("Sorun veya yazın efendim…");
         input.setHintTextColor(0x99C98F97);
         input.setTextColor(C_TEXT);
         input.setTextSize(14);
@@ -627,10 +640,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR");
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L);
         return intent;
     }
 
@@ -719,7 +732,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
                 return "Konuşma tanıma için ağ bağlantısı gerekli efendim.";
             case SpeechRecognizer.ERROR_NO_MATCH:
-                return "Ses algılanamadı efendim, tekrar deneyin.";
+                return "Ses net algılanamadı efendim, tekrar deneyin.";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                 return "Konuşma tanıma meşgul efendim.";
             case SpeechRecognizer.ERROR_SERVER:
@@ -788,6 +801,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
+    private String pickBestResult(ArrayList<String> list) {
+        if (list == null || list.isEmpty()) return "";
+        for (String candidate : list) {
+            if (candidate != null && !candidate.trim().isEmpty()) {
+                return candidate.trim();
+            }
+        }
+        return "";
+    }
+
     @Override
     public void onResults(Bundle results) {
         listening = false;
@@ -797,7 +820,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ArrayList<String> list = results != null
                 ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 : null;
-        String text = (list != null && !list.isEmpty() && list.get(0) != null) ? list.get(0).trim() : "";
+        String text = pickBestResult(list);
         Log.d(TAG, "onResults: \"" + text + "\"");
 
         if (!text.isEmpty()) {
@@ -821,8 +844,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     public void onPartialResults(Bundle partialResults) {
         if (subText == null || partialResults == null) return;
         ArrayList<String> list = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (list != null && !list.isEmpty() && list.get(0) != null && !list.get(0).trim().isEmpty()) {
-            subText.setText(list.get(0));
+        String partial = pickBestResult(list);
+        if (!partial.isEmpty()) {
+            subText.setText(partial);
         }
     }
 
@@ -893,6 +917,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static String norm(String s) {
         String lower = s.toLowerCase(new Locale("tr", "TR"))
                 .replace('\u2019', '\'')
+                .replace('\u2018', '\'')
                 .replaceAll("[.,!?;:]+", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
@@ -912,16 +937,25 @@ public class MainActivity extends Activity implements RecognitionListener {
         return false;
     }
 
+    private boolean isQuestionIntent(String t) {
+        return t.endsWith("?")
+                || has(t, "nedir", "ne demek", "nasil", "neden", "nicin", "kimdir", "kac", "hangi", "ne zaman", "nerede");
+    }
+
     private boolean runCommand(String raw) {
         String t = norm(raw);
         Log.d(TAG, "runCommand: raw=\"" + raw + "\" norm=\"" + t + "\"");
+
+        if (isQuestionIntent(t) && !has(t, "saat kac", "hangi gun", "bugun ayin", "neredeyim", "neredeyiz", "neler yapabilirsin")) {
+            return false;
+        }
 
         if (t.matches("^(selam|merhaba|hey|gunaydin|iyi aksamlar|iyi geceler|alo)\\b.*") || t.equals("jarvis")) {
             say("Efendim, hoş geldiniz. Emrinizdeyim.");
             return true;
         }
         if (has(t, "sen kimsin", "adin ne", "kimsin", "kendini tanit")) {
-            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Telefonunuzu kullanabilir, sorularınızı yanıtlayabilirim.");
+            say("Ben J.A.R.V.I.S., efendim. Sizin kişisel asistanınızım. Sorularınızı yanıtlayabilir ve telefonunuzu yönetebilirim.");
             return true;
         }
         if (has(t, "tesekkur", "sag ol", "sagol", "eyvallah")) {
@@ -1093,9 +1127,17 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         boolean wantsOpen = has(t, "ac", "baslat", "calistir", "gir", "uygulamasi", "uygulamayi");
+        String[] tokens = t.split("\\s+");
         for (Map.Entry<String, String[]> e : APPS.entrySet()) {
             String keyNorm = norm(e.getKey());
-            if (t.contains(keyNorm) && (wantsOpen || t.split("\\s+").length <= 3)) {
+            boolean tokenMatch = false;
+            for (String tok : tokens) {
+                if (tok.equals(keyNorm)) {
+                    tokenMatch = true;
+                    break;
+                }
+            }
+            if ((tokenMatch || t.contains(keyNorm)) && (wantsOpen || tokens.length <= 2)) {
                 String[] v = e.getValue();
                 say(v[0] + " açılıyor efendim.");
                 launchApp(v[0], v[1], v[2], v[3]);
@@ -1104,8 +1146,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
-            say("Efendim; uygulama açma, arama, mesaj, alarm, kamera ve flaş, not alma, ekranı okuma ve telefonu sizin yerinize kullanma işlerini yapabilirim. Düz cümlelerle söylemeniz yeterli.");
-            addBubble("WhatsApp'ı aç ve Ahmet'e merhaba yaz · annemi ara · yarın sabah 7'ye alarm kur · ekranda ne yazıyor · aşağı kaydır · geri git · nöbet modunu aç", false);
+            say("Efendim; sorularınızı yanıtlayabilir, X veya diğer uygulamaları açabilir, arama yapabilir, alarm kurabilir, ekranı okuyabilir ve telefonu yönetebilirim.");
+            addBubble("X'i aç · bugün neler oldu · annemi ara · yarın sabah 7'ye alarm kur · ekranda ne yazıyor · nöbet modunu aç", false);
             return true;
         }
 
@@ -1258,6 +1300,8 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final Map<String, String[]> APPS = new HashMap<>();
 
     static {
+        APPS.put("x", new String[]{"X", "com.twitter.android", "twitter://timeline", "https://x.com"});
+        APPS.put("twitter", new String[]{"X", "com.twitter.android", "twitter://timeline", "https://x.com"});
         APPS.put("whatsapp", new String[]{"WhatsApp", "com.whatsapp", "whatsapp://send", "https://wa.me/"});
         APPS.put("instagram", new String[]{"Instagram", "com.instagram.android", "instagram://app", "https://instagram.com"});
         APPS.put("youtube", new String[]{"YouTube", "com.google.android.youtube", "vnd.youtube://", "https://youtube.com"});
@@ -1658,7 +1702,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         d.put(fn("call_contact", "Rehberdeki bir kişiyi ya da bir telefon numarasını arar.",
                 new JSONObject().put("name", str("Kişi adı veya telefon numarası")), "name"));
         d.put(fn("open_app", "Telefonda yüklü bir uygulamayı adıyla açar.",
-                new JSONObject().put("app", str("Uygulama adı, örn. WhatsApp")), "app"));
+                new JSONObject().put("app", str("Uygulama adı, örn. X, WhatsApp")), "app"));
         d.put(fn("set_alarm", "Belirli bir saate alarm kurar.",
                 new JSONObject()
                         .put("hour", integer("Saat, 0-23"))
@@ -2008,6 +2052,10 @@ public class MainActivity extends Activity implements RecognitionListener {
     private String toolOpenApp(String appName) {
         String n = norm(appName);
         if (n.isEmpty()) return "Uygulama adı boş.";
+        if ("x".equals(n) || "twitter".equals(n)) {
+            launchApp("X", "com.twitter.android", "twitter://timeline", "[https://x.com](https://x.com)");
+            return "X açıldı.";
+        }
         PackageManager pm = getPackageManager();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         String bestPkg = null;
@@ -2164,7 +2212,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         ll.addView(appSettings);
 
         TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.4 · kırmızı tema");
+        hint.setText("AI beyni: Gemini\nJARVIS v1.5 · kırmızı tema");
         hint.setTextColor(C_MUTED);
         hint.setTextSize(10);
         hint.setPadding(0, dp(10), 0, 0);
@@ -2287,9 +2335,10 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (!label.isEmpty()) {
                 sb.append((clickable || parentClickable) ? "* " : "- ").append(label.replace("\n", " "));
                 if (node.isEditable()) sb.append(" [yazı alanı]");
+                if (node.isFocused()) sb.append(" [odaklı]");
                 sb.append("\n");
             } else if (node.isEditable()) {
-                sb.append("- [boş yazı alanı]\n");
+                sb.append("- [boş yazı alanı]").append(node.isFocused() ? " [odaklı]" : "").append("\n");
             }
 
             for (int i = 0; i < node.getChildCount(); i++) {
@@ -2301,14 +2350,41 @@ public class MainActivity extends Activity implements RecognitionListener {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null || text == null || text.trim().isEmpty()) return false;
             List<AccessibilityNodeInfo> list = root.findAccessibilityNodeInfosByText(text);
-            if (list == null) return false;
-            for (AccessibilityNodeInfo n : list) {
-                if (n == null || !n.isVisibleToUser()) continue;
-                AccessibilityNodeInfo c = n;
-                while (c != null && !c.isClickable()) {
-                    c = c.getParent();
+            if (list != null) {
+                for (AccessibilityNodeInfo n : list) {
+                    if (n == null || !n.isVisibleToUser()) continue;
+                    AccessibilityNodeInfo c = n;
+                    while (c != null && !c.isClickable()) {
+                        c = c.getParent();
+                    }
+                    if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return true;
+                    }
                 }
-                if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            }
+            return clickFuzzy(root, norm(text), 0);
+        }
+
+        private boolean clickFuzzy(AccessibilityNodeInfo node, String targetNorm, int depth) {
+            if (node == null || depth > 28 || targetNorm.isEmpty()) return false;
+            if (node.isVisibleToUser()) {
+                CharSequence t = node.getText();
+                CharSequence d = node.getContentDescription();
+                String nt = t != null ? norm(t.toString()) : "";
+                String nd = d != null ? norm(d.toString()) : "";
+                if ((!nt.isEmpty() && (nt.contains(targetNorm) || targetNorm.contains(nt)))
+                        || (!nd.isEmpty() && (nd.contains(targetNorm) || targetNorm.contains(nd)))) {
+                    AccessibilityNodeInfo c = node;
+                    while (c != null && !c.isClickable()) {
+                        c = c.getParent();
+                    }
+                    if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return true;
+                    }
+                }
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                if (clickFuzzy(node.getChild(i), targetNorm, depth + 1)) {
                     return true;
                 }
             }
@@ -2577,6 +2653,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     public static class Listener extends NotificationListenerService {
+        private String lastSpokenKey = "";
+        private long lastSpokenAt = 0L;
+
         @Override
         public void onNotificationPosted(StatusBarNotification sbn) {
             if (JarvisService.instance == null || sbn == null) return;
@@ -2588,7 +2667,15 @@ public class MainActivity extends Activity implements RecognitionListener {
 
             CharSequence title = sbn.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE);
             if (title != null && title.length() > 0) {
-                JarvisService.instance.speak("Efendim, " + title + " size mesaj gönderdi.");
+                String sender = title.toString().trim();
+                long now = System.currentTimeMillis();
+                String key = pkg + "|" + sender;
+                if (key.equals(lastSpokenKey) && (now - lastSpokenAt) < 15_000L) {
+                    return;
+                }
+                lastSpokenKey = key;
+                lastSpokenAt = now;
+                JarvisService.instance.speak("Efendim, " + sender + " size mesaj gönderdi.");
             }
         }
     }
