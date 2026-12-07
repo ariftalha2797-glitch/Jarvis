@@ -2025,18 +2025,26 @@ public class MainActivity extends Activity implements RecognitionListener {
                     return "Alarm kurulamadı.";
                 }
             }
-            case "compose_sms":
-                return toolSms(a.optString("to"), a.optString("text"));
-            case "search_web":
-                try {
-                    Intent i = new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("[https://www.google.com/search?q=" + Uri.encode(a.optString("query"))));
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                    return "Arama açıldı.";
-                } catch (Exception e) {
-                    return "Tarayıcı açılamadı.";
-                }
+            
+case "compose_sms":
+    return toolSms(a.optString("to"), a.optString("text"));
+
+case "search_web":
+    try {
+        String query = a.optString("query", "güncel haberler");
+
+        Intent i = new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+        );
+
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+
+        return "Arama açıldı efendim.";
+    } catch (Exception e) {
+        return "Tarayıcı açılamadı efendim.";
+    }
             case "flashlight":
                 return torchTool(a.optBoolean("on", true));
             case "get_battery":
