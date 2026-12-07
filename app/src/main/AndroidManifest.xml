@@ -26,6 +26,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.twitter.android" />
         <package android:name="com.whatsapp" />
         <package android:name="com.instagram.android" />
         <package android:name="com.google.android.youtube" />
@@ -40,6 +42,7 @@
     <application
         android:label="JARVIS"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
