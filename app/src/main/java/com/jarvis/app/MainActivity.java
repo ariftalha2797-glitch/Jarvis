@@ -1813,6 +1813,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         d.put(fn("get_battery", "Pil seviyesini ve şarj durumunu söyler.", null));
         d.put(fn("save_note", "Kullanıcı için bir not kaydeder.",
                 new JSONObject().put("text", str("Not metni")), "text"));
+        d.put(fn("save_goal", "Kullanıcının aktif hedefini kaydeder.",
+                new JSONObject().put("goal", str("Hedef açıklaması")), "goal"));
+        d.put(fn("get_goal", "Kullanıcının kayıtlı hedefini hatırlar.", null));
+        d.put(fn("complete_goal", "Kullanıcının aktif hedefini tamamlandı olarak işaretler.", null));
         d.put(fn("read_screen", "O an ekranda görünen yazıları okur. * ile başlayan satırlar tıklanabilir.", null));
         d.put(fn("click_on_screen", "Ekranda verilen yazıya sahip öğeye dokunur. Önce read_screen ile görünen yazıyı öğren.",
                 new JSONObject().put("text", str("Öğenin ekrandaki yazısı")), "text"));
