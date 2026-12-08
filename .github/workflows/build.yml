@@ -1,3 +1,4 @@
+
 name: Build
 
 on:
@@ -25,6 +26,7 @@ jobs:
       - name: Build
         env:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          GROQ_KEY: ${{ secrets.GROQ_KEY }}
         run: |
           if [ -x "./gradlew" ]; then
             ./gradlew assembleDebug --stacktrace
