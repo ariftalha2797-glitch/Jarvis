@@ -15,6 +15,11 @@ def escapedGeminiKey = rawGeminiKey.trim()
         .replace('\\', '\\\\')
         .replace('"', '\\"')
 
+def rawGroqKey = System.getenv('GROQ_KEY') ?: localProps.getProperty('GROQ_KEY') ?: ''
+def escapedGroqKey = rawGroqKey.trim()
+        .replace('\\', '\\\\')
+        .replace('"', '\\"')
+
 android {
     namespace 'com.boomys.jarvis'
     compileSdk 35
@@ -27,6 +32,7 @@ android {
         versionName '1.7'
 
         buildConfigField 'String', 'GEMINI_KEY', "\"${escapedGeminiKey}\""
+        buildConfigField 'String', 'GROQ_KEY', "\"${escapedGroqKey}\""
     }
 
     buildFeatures {
