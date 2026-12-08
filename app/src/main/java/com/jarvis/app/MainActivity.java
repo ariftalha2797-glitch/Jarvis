@@ -2071,6 +2071,39 @@ case "search_web":
                 saveNotes();
                 return "Not kaydedildi.";
             }
+            case "save_goal": {
+    String goal = a.optString("goal").trim();
+
+    if (goal.isEmpty()) {
+        return "Hedef boş olamaz efendim.";
+    }
+
+    GoalMemory.saveGoal(this, goal);
+    return "Hedefiniz hafızama kaydedildi efendim: " + goal;
+}
+
+case "get_goal": {
+    if (!GoalMemory.hasGoal(this)) {
+        return "Henüz kayıtlı bir hedefiniz yok efendim.";
+    }
+
+    String goal = GoalMemory.getGoal(this);
+
+    if (GoalMemory.isCompleted(this)) {
+        return "Son hedefiniz tamamlanmış efendim: " + goal;
+    }
+
+    return "Aktif hedefiniz: " + goal;
+}
+
+case "complete_goal": {
+    if (!GoalMemory.hasGoal(this)) {
+        return "Tamamlanacak bir hedef bulunmuyor efendim.";
+    }
+
+    GoalMemory.completeGoal(this);
+    return "Hedefinizi tamamlandı olarak işaretledim efendim.";
+}    
             case "read_screen": {
                 ScreenService s = ScreenService.instance;
                 if (s == null) return NO_ACCESS;
