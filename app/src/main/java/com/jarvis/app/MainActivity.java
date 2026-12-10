@@ -7,6 +7,7 @@ import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -17,6 +18,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -164,6 +166,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private boolean awaitingCommand = false;
     private boolean speakingNow = false;
     private boolean destroyed = false;
+    private boolean activityResumed = false;
 
     private boolean voiceOn = true;
     private boolean wakeOn = false;
@@ -201,12 +204,15 @@ public class MainActivity extends Activity implements RecognitionListener {
         initTts();
         setState(0);
         checkAiStatus();
-        if (proactiveOn) startProactive();
+        if (proactiveOn && !wakeOn) startProactive();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
+        JarvisService.setActivityVisible(true);
+        if (wakeOn) syncJarvisService();
         if (!destroyed && wakeOn && !listening && !speakingNow) {
             main.postDelayed(() -> {
                 if (!destroyed && wakeOn && !listening && !speakingNow) {
@@ -219,7 +225,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     protected void onStop() {
         super.onStop();
+        activityResumed = false;
         stopListening();
+        JarvisService.setActivityVisible(false);
         abandonTtsAudioFocus();
     }
 
@@ -496,21 +504,25 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
-    private void setProactive(boolean on) {
-        proactiveOn = on;
-        prefs.edit().putBoolean("proactive", on).apply();
-        if (on) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                    && (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
-                requestPermissions(new String[]{
-                        Manifest.permission.READ_CALENDAR,
-                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_CAL);
-            }
+    private void syncJarvisService() {
+        if (proactiveOn || wakeOn) {
             startProactive();
         } else {
             stopProactive();
         }
+    }
+
+    private void setProactive(boolean on) {
+        proactiveOn = on;
+        prefs.edit().putBoolean("proactive", on).apply();
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_CALENDAR,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_CAL);
+        }
+        syncJarvisService();
     }
 
     /* ============================ ses odagi & TTS ============================ */
@@ -1696,6 +1708,10 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
+        if (requestCode == REQ_MIC && granted) {
+            JarvisService.refreshMicrophoneForegroundType();
+        }
+
         if (requestCode == REQ_CALL) {
             if (all && pendingAction != null) {
                 Runnable a = pendingAction;
@@ -2503,6 +2519,7 @@ case "search_web":
                     if (newProactive != proactiveOn) {
                         setProactive(newProactive);
                     }
+                    syncJarvisService();
                     if (wakeOn) {
                         say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
                     } else {
@@ -2792,11 +2809,18 @@ case "search_web":
 
     /* ============================ nobet servisi (ic sinif) ============================ */
 
-    public static class JarvisService extends Service implements TextToSpeech.OnInitListener {
+    public static class JarvisService extends Service implements TextToSpeech.OnInitListener, RecognitionListener {
 
         public static JarvisService instance;
+        private static volatile boolean activityVisible = false;
 
         private TextToSpeech tts;
+        private SpeechRecognizer wakeRecognizer;
+        private Intent wakeIntent;
+        private boolean wakeListening = false;
+        private boolean wakeEnabled = false;
+        private boolean serviceDestroyed = false;
+        private long lastWakeNotificationAt = 0L;
         private boolean ttsReady = false;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final Set<Long> announcedEvents = new HashSet<>();
@@ -2809,22 +2833,9 @@ case "search_web":
             super.onCreate();
             instance = this;
             tts = new TextToSpeech(this, this);
-
-            Notification n;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                NotificationChannel ch = new NotificationChannel("jarvis", "Jarvis", NotificationManager.IMPORTANCE_LOW);
-                ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(ch);
-                n = new Notification.Builder(this, "jarvis")
-                        .setContentTitle("Jarvis nöbette")
-                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                        .build();
-            } else {
-                n = new Notification.Builder(this)
-                        .setContentTitle("Jarvis nöbette")
-                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                        .build();
-            }
-            startForeground(1, n);
+            wakeEnabled = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("wake", false);
+            createNotificationChannels();
+            startForegroundCompat(buildOngoingNotification(), wakeEnabled && hasPerm(Manifest.permission.RECORD_AUDIO));
 
             registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             receiverRegistered = true;
@@ -2833,7 +2844,232 @@ case "search_web":
 
         @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
+            wakeEnabled = getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("wake", false);
+            updateOngoingNotification();
+            if (wakeEnabled && hasPerm(Manifest.permission.RECORD_AUDIO)) {
+                refreshMicrophoneForegroundType();
+                if (!activityVisible) handler.post(this::startWakeListening);
+            } else {
+                stopWakeListening();
+            }
             return START_STICKY;
+        }
+
+        private void createNotificationChannels() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                NotificationChannel serviceChannel = new NotificationChannel(
+                        "jarvis", "JARVIS servis durumu", NotificationManager.IMPORTANCE_LOW);
+                serviceChannel.setDescription("JARVIS nöbet ve mikrofon durumu");
+                nm.createNotificationChannel(serviceChannel);
+                NotificationChannel wakeChannel = new NotificationChannel(
+                        "jarvis_wake", "JARVIS uyandırma bildirimi", NotificationManager.IMPORTANCE_DEFAULT);
+                wakeChannel.setDescription("JARVIS uyandırma sözcüğünü algıladığında gösterilir");
+                nm.createNotificationChannel(wakeChannel);
+            }
+        }
+
+        private PendingIntent openAppPendingIntent() {
+            Intent open = new Intent(this, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            return PendingIntent.getActivity(this, 701, open, flags);
+        }
+
+        private Notification buildOngoingNotification() {
+            String title = wakeEnabled ? "JARVIS mikrofonu dinliyor" : "JARVIS nöbette";
+            String message = wakeEnabled
+                    ? "Mikrofon açık · ‘JARVIS’ uyandırma sözcüğünü bekliyor"
+                    : "Pil, takvim ve hava durumu kontrolleri etkin";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                return new Notification.Builder(this, "jarvis")
+                        .setContentTitle(title)
+                        .setContentText(message)
+                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                        .setContentIntent(openAppPendingIntent())
+                        .setOngoing(true)
+                        .setOnlyAlertOnce(true)
+                        .build();
+            }
+            return new Notification.Builder(this)
+                    .setContentTitle(title)
+                    .setContentText(message)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentIntent(openAppPendingIntent())
+                    .setOngoing(true)
+                    .build();
+        }
+
+        private void updateOngoingNotification() {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(1, buildOngoingNotification());
+        }
+
+        private void startForegroundCompat(Notification notification, boolean withMicrophone) {
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+                    if (withMicrophone) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                    startForeground(1, notification, type);
+                } else if (Build.VERSION.SDK_INT >= 30 && withMicrophone) {
+                    startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                } else {
+                    startForeground(1, notification);
+                }
+            } catch (SecurityException e) {
+                Log.e(TAG, "Foreground service type could not be enabled", e);
+                startForeground(1, notification);
+            }
+        }
+
+        public static void setActivityVisible(boolean visible) {
+            activityVisible = visible;
+            JarvisService service = instance;
+            if (service == null) return;
+            if (visible) {
+                service.handler.post(service::stopWakeListening);
+            } else {
+                service.handler.postDelayed(service::startWakeListening, 350L);
+            }
+        }
+
+        public static void refreshMicrophoneForegroundType() {
+            JarvisService service = instance;
+            if (service == null) return;
+            service.handler.post(() -> {
+                service.wakeEnabled = service.getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("wake", false);
+                if (service.wakeEnabled && service.hasPerm(Manifest.permission.RECORD_AUDIO)) {
+                    service.startForegroundCompat(service.buildOngoingNotification(), true);
+                    if (!activityVisible) service.startWakeListening();
+                } else {
+                    service.updateOngoingNotification();
+                }
+            });
+        }
+
+        private void startWakeListening() {
+            if (serviceDestroyed || !wakeEnabled || activityVisible || wakeListening) return;
+            if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
+                Log.w(TAG, "Wake listener waiting for microphone permission");
+                return;
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                Log.w(TAG, "Speech recognition is not available on this device");
+                return;
+            }
+            try {
+                if (wakeRecognizer == null) {
+                    wakeRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                    wakeRecognizer.setRecognitionListener(this);
+                }
+                if (wakeIntent == null) {
+                    wakeIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR");
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+                    wakeIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
+                }
+                wakeListening = true;
+                wakeRecognizer.startListening(wakeIntent);
+                Log.d(TAG, "Background wake-word listening started");
+            } catch (Exception e) {
+                wakeListening = false;
+                Log.w(TAG, "Background wake listener start failed", e);
+                scheduleWakeRetry(1800L);
+            }
+        }
+
+        private void stopWakeListening() {
+            wakeListening = false;
+            if (wakeRecognizer != null) {
+                try { wakeRecognizer.cancel(); } catch (Exception ignored) { }
+                try { wakeRecognizer.destroy(); } catch (Exception ignored) { }
+                wakeRecognizer = null;
+            }
+        }
+
+        private void scheduleWakeRetry(long delayMs) {
+            handler.removeCallbacks(wakeRetry);
+            if (!serviceDestroyed && wakeEnabled && !activityVisible) {
+                handler.postDelayed(wakeRetry, delayMs);
+            }
+        }
+
+        private final Runnable wakeRetry = this::startWakeListening;
+
+        private void handleWakeResult(Bundle results) {
+            wakeListening = false;
+            ArrayList<String> matches = results == null ? null
+                    : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            boolean detected = false;
+            if (matches != null) {
+                for (String match : matches) {
+                    if (match != null && WAKE_NORM.matcher(norm(match)).find()) {
+                        detected = true;
+                        break;
+                    }
+                }
+            }
+            if (detected) showWakeNotification();
+            scheduleWakeRetry(detected ? 2200L : 500L);
+        }
+
+        private void showWakeNotification() {
+            long now = System.currentTimeMillis();
+            if (now - lastWakeNotificationAt < 12000L) return;
+            lastWakeNotificationAt = now;
+            Notification n;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                n = new Notification.Builder(this, "jarvis_wake")
+                        .setContentTitle("JARVIS seni duydu")
+                        .setContentText("Uygulamayı açmak için dokun.")
+                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                        .setContentIntent(openAppPendingIntent())
+                        .setAutoCancel(true)
+                        .build();
+            } else {
+                n = new Notification.Builder(this)
+                        .setContentTitle("JARVIS seni duydu")
+                        .setContentText("Uygulamayı açmak için dokun.")
+                        .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                        .setContentIntent(openAppPendingIntent())
+                        .setAutoCancel(true)
+                        .build();
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(2, n);
+        }
+
+        @Override public void onReadyForSpeech(Bundle params) { }
+        @Override public void onBeginningOfSpeech() { }
+        @Override public void onRmsChanged(float rmsdB) { }
+        @Override public void onBufferReceived(byte[] buffer) { }
+        @Override public void onEndOfSpeech() { }
+        @Override public void onError(int error) {
+            wakeListening = false;
+            stopWakeRecognizerOnly();
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                Log.w(TAG, "Background wake listener has no microphone permission");
+                return;
+            }
+            scheduleWakeRetry(error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 2200L : 1200L);
+        }
+        @Override public void onResults(Bundle results) {
+            stopWakeRecognizerOnly();
+            handleWakeResult(results);
+        }
+        @Override public void onPartialResults(Bundle partialResults) { }
+        @Override public void onEvent(int eventType, Bundle params) { }
+
+        private void stopWakeRecognizerOnly() {
+            if (wakeRecognizer != null) {
+                try { wakeRecognizer.destroy(); } catch (Exception ignored) { }
+                wakeRecognizer = null;
+            }
+            wakeIntent = null;
         }
 
         @Override
@@ -2954,7 +3190,9 @@ case "search_web":
 
         @Override
         public void onDestroy() {
+            serviceDestroyed = true;
             handler.removeCallbacksAndMessages(null);
+            stopWakeListening();
             if (receiverRegistered) {
                 try {
                     unregisterReceiver(batteryReceiver);
