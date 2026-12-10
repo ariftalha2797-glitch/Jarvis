@@ -141,10 +141,10 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final String NO_ACCESS =
             "Erişilebilirlik izni kapalı. Kullanıcının Ayarlar'dan Jarvis'e tam kontrol izni vermesi gerekiyor.";
     private static final Pattern SENSITIVE = Pattern.compile(
-            "(\bgonder\b|\bgonderiyorum\b|\bsend\b|\bsil\b|\bsiliyorum\b|\bdelete\b"
-                    + "|\bode\b|\bodeme\b|\bpay\b|\bsatin al\b|\bbuy\b|\bonayla\b|\bconfirm\b"
-                    + "|\btransfer\b|\bhavale\b|\bkaldir\b|\bremove\b|\bcikis\b|\blogout\b"
-                    + "|\bsifirla\b|\breset\b)");
+            "(\bgonder\\b|\bgonderiyorum\\b|\bsend\\b|\bsil\\b|\bsiliyorum\\b|\bdelete\\b"
+                    + "|\bode\\b|\bodeme\\b|\bpay\\b|\bsatin al\\b|\bbuy\\b|\bonayla\\b|\bconfirm\\b"
+                    + "|\btransfer\\b|\bhavale\\b|\bkaldir\\b|\bremove\\b|\bcikis\\b|\blogout\\b"
+                    + "|\bsifirla\\b|\breset\\b)");
 
     private static final Pattern WAKE_NORM =
             Pattern.compile("\b[jcg]ar[vw][iu][sz]\w*");
