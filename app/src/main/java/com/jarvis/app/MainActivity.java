@@ -1203,7 +1203,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return true;
         }
 
-        if (has(t, "alarm kur", "alarm ac", "zamanlayici", "kronometre")) {
+        if (has(t, "alarm kur", "alarm ac", "hatirlatici", "hatirlatma", "zamanlayici", "kronometre")) {
             openAlarmApp(t);
             return true;
         }
@@ -1593,7 +1593,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void openAlarmApp(String normText) {
         Matcher hm = Pattern.compile("\\b([01]?\\d|2[0-3])[:.]?([0-5]\\d)?\\b").matcher(normText);
-        if (normText.contains("alarm") && hm.find()) {
+        if (has(normText, "alarm", "hatirlatici", "hatirlatma") && hm.find()) {
             try {
                 int hour = Integer.parseInt(hm.group(1));
                 int minute = hm.group(2) != null ? Integer.parseInt(hm.group(2)) : 0;
@@ -1603,7 +1603,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                         .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
-                say(String.format(Locale.getDefault(), "%02d:%02d saatine alarm ayarlanıyor efendim.", hour, minute));
+                say(String.format(Locale.getDefault(), "%02d:%02d için Saat uygulamasında alarm onayı açıldı efendim. Kaydet düğmesine dokunun.", hour, minute));
                 return;
             } catch (Exception ignored) {
             }
@@ -2502,10 +2502,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                             .putExtra(AlarmClock.EXTRA_HOUR, h)
                             .putExtra(AlarmClock.EXTRA_MINUTES, mi)
                             .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "Jarvis"))
-                            .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
-                    return String.format(Locale.US, "Alarm %02d:%02d için kuruldu.", h, mi);
+                    return String.format(Locale.US, "Saat uygulamasında %02d:%02d alarm onayı açıldı. Kaydet düğmesine dokunmanız gerekiyor; alarm henüz kurulmuş değil.", h, mi);
                 } catch (Exception e) {
                     return "Alarm kurulamadı.";
                 }
@@ -2551,10 +2551,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                             .putExtra(AlarmClock.EXTRA_HOUR, h)
                             .putExtra(AlarmClock.EXTRA_MINUTES, mi)
                             .putExtra(AlarmClock.EXTRA_MESSAGE, title)
-                            .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
                     alarm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(alarm);
-                    return String.format(Locale.US, "%s hatırlatması %02d:%02d için Saat uygulamasına iletildi.", title, h, mi);
+                    return String.format(Locale.US, "%s için %02d:%02d saatinde Saat uygulamasında alarm onayı açıldı. Kaydet düğmesine dokunmanız gerekiyor; alarm henüz kurulmuş değil.", title, h, mi);
                 } catch (Exception e) {
                     return "Hatırlatma alarmı oluşturulamadı.";
                 }
