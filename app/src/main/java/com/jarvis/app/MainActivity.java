@@ -53,6 +53,7 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
 import android.util.Log;
@@ -102,8 +103,8 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final String TAG = "jarvis";
 
     private static final int C_BG = 0xFF070305;
-    private static final int C_RED = 0xFFFF2B3D;
-    private static final int C_RED_SOFT = 0xFFFF5F6D;
+    private static int C_RED = 0xFFFF2B3D;
+    private static int C_RED_SOFT = 0xFFFF5F6D;
     private static final int C_TEXT = 0xFFFFE9EC;
     private static final int C_MUTED = 0xFFC98F97;
     private static final int C_CARD = 0xFF16070A;
@@ -153,6 +154,9 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private TextView subText;
     private TextView micButton;
+    private LinearLayout chatMessages;
+    private ScrollView chatScroll;
+    private EditText chatInput;
     private ReactorView reactor;
 
     private TextToSpeech tts;
@@ -189,6 +193,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
+        applyThemePalette(prefs.getString("theme", "red"));
         voiceOn = true;
         prefs.edit().putBoolean("voice", true).apply();
         wakeOn = prefs.getBoolean("wake", false);
@@ -313,6 +318,18 @@ public class MainActivity extends Activity implements RecognitionListener {
         root.addView(reactor, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // Sohbet geçmişi: kullanıcı ve JARVIS baloncukları.
+        chatScroll = new ScrollView(this);
+        chatScroll.setFillViewport(false);
+        chatMessages = new LinearLayout(this);
+        chatMessages.setOrientation(LinearLayout.VERTICAL);
+        chatScroll.addView(chatMessages, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(132));
+        chatParams.bottomMargin = dp(6);
+        root.addView(chatScroll, chatParams);
+
         // 3. ORTA-ALT NEON KIRMIZI MESAJ KUTUSU (Dokununca yazılı komut da gönderilebilir)
         LinearLayout msgBox = new LinearLayout(this);
         msgBox.setOrientation(LinearLayout.VERTICAL);
@@ -335,6 +352,34 @@ public class MainActivity extends Activity implements RecognitionListener {
         msgParams.topMargin = dp(6);
         msgParams.bottomMargin = dp(12);
         root.addView(msgBox, msgParams);
+
+        // Yazılı sohbet girişi.
+        LinearLayout chatEntry = new LinearLayout(this);
+        chatEntry.setOrientation(LinearLayout.HORIZONTAL);
+        chatEntry.setGravity(Gravity.CENTER_VERTICAL);
+        chatInput = new EditText(this);
+        chatInput.setSingleLine(true);
+        chatInput.setTextColor(C_TEXT);
+        chatInput.setHintTextColor(C_MUTED);
+        chatInput.setHint("Mesajınızı yazın efendim...");
+        chatInput.setTextSize(14);
+        chatInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+        chatInput.setBackground(hudFrameBg(0x331F0408, C_RED, 12));
+        chatEntry.addView(chatInput, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        Button sendChat = smallButton("GÖNDER");
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48));
+        sendParams.leftMargin = dp(6);
+        chatEntry.addView(sendChat, sendParams);
+        sendChat.setOnClickListener(v -> sendChatMessage());
+        chatInput.setOnEditorActionListener((v, actionId, event) -> {
+            sendChatMessage();
+            return true;
+        });
+        LinearLayout.LayoutParams entryParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        entryParams.bottomMargin = dp(8);
+        root.addView(chatEntry, entryParams);
 
         // 4. ALT KONTROL PANELİ (AYARLAR - MİKROFON - DUR)
         LinearLayout controls = new LinearLayout(this);
@@ -479,11 +524,93 @@ public class MainActivity extends Activity implements RecognitionListener {
         return b;
     }
 
-    // JARVIS yanıtlarını HUD mesaj kutusunda gösterir.
+    // Kullanıcı ve JARVIS mesajlarını sohbet baloncuğu olarak ekler.
     private void addBubble(String text, boolean user) {
-        if (!user && subText != null && text != null && !text.trim().isEmpty()) {
-            subText.setText(text.trim());
+        if (text == null || text.trim().isEmpty()) return;
+        if (!user && subText != null) subText.setText(text.trim());
+        if (chatMessages == null) return;
+        TextView bubble = new TextView(this);
+        bubble.setText(text.trim());
+        bubble.setTextColor(C_TEXT);
+        bubble.setTextSize(14);
+        bubble.setLineSpacing(dp(2), 1.0f);
+        bubble.setPadding(dp(12), dp(9), dp(12), dp(9));
+        bubble.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.78f));
+        bubble.setBackground(roundBg(user ? 0x553B1820 : 0x44201820,
+                user ? C_RED : C_RED_SOFT, 14));
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(user ? Gravity.RIGHT : Gravity.LEFT);
+        LinearLayout.LayoutParams bubbleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bubbleParams.topMargin = dp(3);
+        bubbleParams.bottomMargin = dp(3);
+        row.addView(bubble, bubbleParams);
+        chatMessages.addView(row);
+        scrollToBottom();
+    }
+
+    private void sendChatMessage() {
+        if (chatInput == null) return;
+        String message = chatInput.getText() == null ? "" : chatInput.getText().toString().trim();
+        if (message.isEmpty()) return;
+        chatInput.setText("");
+        submit(message);
+    }
+
+    private void scrollToBottom() {
+        if (chatScroll != null) chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void applyThemePalette(String theme) {
+        if ("blue".equals(theme)) { C_RED = 0xFF238BFF; C_RED_SOFT = 0xFF70B7FF; }
+        else if ("purple".equals(theme)) { C_RED = 0xFF9B59FF; C_RED_SOFT = 0xFFC39AFF; }
+        else if ("green".equals(theme)) { C_RED = 0xFF20C878; C_RED_SOFT = 0xFF79E8B0; }
+        else if ("cyan".equals(theme)) { C_RED = 0xFF00BFCB; C_RED_SOFT = 0xFF78EAF0; }
+        else { C_RED = 0xFFFF2B3D; C_RED_SOFT = 0xFFFF5F6D; }
+    }
+
+    private void showThemePicker() {
+        String[] labels = {"Kırmızı", "Mavi", "Mor", "Yeşil", "Turkuaz"};
+        String[] keys = {"red", "blue", "purple", "green", "cyan"};
+        new AlertDialog.Builder(this).setTitle("Arayüz rengini seçin")
+                .setSingleChoiceItems(labels, java.util.Arrays.asList(keys).indexOf(
+                        prefs.getString("theme", "red")), (dialog, which) -> {
+                    prefs.edit().putString("theme", keys[which]).apply();
+                    dialog.dismiss();
+                    recreate();
+                }).setNegativeButton("İPTAL", null).show();
+    }
+
+    private void showVoicePicker() {
+        if (tts == null || !ttsReady || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            Toast.makeText(this, "Ses seçenekleri henüz hazır değil.", Toast.LENGTH_SHORT).show();
+            return;
         }
+        List<Voice> available = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        try {
+            for (Voice voice : tts.getVoices()) {
+                if (voice.getLocale() != null && "tr".equals(voice.getLocale().getLanguage())) {
+                    available.add(voice);
+                    labels.add(voice.getName());
+                }
+            }
+        } catch (Exception ignored) { }
+        if (available.isEmpty()) {
+            Toast.makeText(this, "Telefonda ek Türkçe ses bulunamadı. Metin okuma ayarlarından ses yükleyebilirsiniz.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String selected = prefs.getString("tts_voice", "");
+        int checked = -1;
+        for (int i = 0; i < available.size(); i++) if (available.get(i).getName().equals(selected)) checked = i;
+        new AlertDialog.Builder(this).setTitle("JARVIS sesini seçin")
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
+                    Voice chosen = available.get(which);
+                    prefs.edit().putString("tts_voice", chosen.getName()).apply();
+                    try { tts.setVoice(chosen); } catch (Exception ignored) { }
+                    dialog.dismiss();
+                    Toast.makeText(this, "JARVIS sesi güncellendi.", Toast.LENGTH_SHORT).show();
+                }).setNegativeButton("KAPAT", null).show();
     }
 
     private void addImage(Bitmap bmp) {
@@ -497,10 +624,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .setView(preview)
                 .setPositiveButton("KAPAT", null)
                 .show();
-    }
-
-    private void scrollToBottom() {
-        // No scroll panel in HUD mode.
     }
 
     private void setState(int s) {
@@ -607,6 +730,16 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
                 tts.setSpeechRate(1.0f);
                 tts.setPitch(0.92f);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    String savedVoice = prefs.getString("tts_voice", "");
+                    if (!savedVoice.isEmpty()) {
+                        try {
+                            for (Voice voice : tts.getVoices()) {
+                                if (savedVoice.equals(voice.getName())) { tts.setVoice(voice); break; }
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                }
                 ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED);
 
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -2440,6 +2573,14 @@ public class MainActivity extends Activity implements RecognitionListener {
         wake.setTextColor(C_TEXT);
         wake.setChecked(wakeOn);
         ll.addView(wake);
+
+        Button themeButton = smallButton("ARAYÜZ RENGİNİ DEĞİŞTİR");
+        themeButton.setOnClickListener(v -> showThemePicker());
+        ll.addView(themeButton);
+
+        Button voiceButton = smallButton("JARVIS SESİNİ DEĞİŞTİR");
+        voiceButton.setOnClickListener(v -> showVoicePicker());
+        ll.addView(voiceButton);
 
         final CheckBox proactive = new CheckBox(this);
         proactive.setText("Nöbet modu (sormadan haber ver)");
