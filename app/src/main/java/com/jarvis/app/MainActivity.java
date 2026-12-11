@@ -201,6 +201,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         proactiveOn = prefs.getBoolean("proactive", false);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         loadNotes();
+        loadChatHistory();
 
         getWindow().setStatusBarColor(0xFF050102);
         getWindow().setNavigationBarColor(0xFF050102);
@@ -1378,6 +1379,108 @@ public class MainActivity extends Activity implements RecognitionListener {
         return "Pil yüzde " + pct + " efendim, " + (charging ? "şarj oluyor." : "şarjda değil.");
     }
 
+    private String deviceStatusText() {
+        StringBuilder out = new StringBuilder(batteryText());
+        try {
+            android.os.StatFs stat = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+            long total = stat.getTotalBytes();
+            long free = stat.getAvailableBytes();
+            long used = Math.max(0L, total - free);
+            out.append(" Depolama: toplam ").append(android.text.format.Formatter.formatFileSize(this, total))
+                    .append(", boş ").append(android.text.format.Formatter.formatFileSize(this, free))
+                    .append(", kullanılan ").append(android.text.format.Formatter.formatFileSize(this, used)).append(".");
+        } catch (Exception e) {
+            out.append(" Depolama bilgisi alınamadı.");
+        }
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network network = cm == null ? null : cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+            if (caps == null) out.append(" İnternet bağlantısı algılanmadı.");
+            else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) out.append(" Wi-Fi bağlantısı etkin.");
+            else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) out.append(" Mobil veri bağlantısı etkin.");
+            else out.append(" Ağ bağlantısı etkin.");
+        } catch (Exception e) {
+            out.append(" Ağ durumu okunamadı.");
+        }
+        return out.toString();
+    }
+
+    private String notesText() {
+        if (notes.isEmpty()) return "Kayıtlı not bulunmuyor efendim.";
+        StringBuilder out = new StringBuilder("Kayıtlı notlarınız: ");
+        int start = Math.max(0, notes.size() - 10);
+        for (int i = start; i < notes.size(); i++) {
+            String[] note = notes.get(i);
+            if (i > start) out.append(" | ");
+            out.append(note[0]);
+            if (note.length > 1 && !"0".equals(note[1])) out.append(" (").append(note[1]).append(")");
+        }
+        return out.toString();
+    }
+
+    private String requestCurrentWeather() {
+        if (!hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            return "Hava durumu için konum izni isteniyor efendim. İzin verdikten sonra tekrar sorun.";
+        }
+        LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        Location loc = null;
+        try {
+            if (lm != null) {
+                loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                if (loc == null) loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            }
+        } catch (SecurityException ignored) { }
+        if (loc == null) return "Güncel konum bulunamadı efendim. Konum servislerini açıp tekrar deneyin.";
+        final double lat = loc.getLatitude();
+        final double lon = loc.getLongitude();
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String address = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                        + "&longitude=" + lon
+                        + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto";
+                connection = (HttpURLConnection) new URL(address).openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                String body = readAll(connection.getInputStream());
+                JSONObject current = new JSONObject(body).getJSONObject("current");
+                int code = current.optInt("weather_code", -1);
+                String description = weatherDescription(code);
+                String report = "Güncel hava durumu efendim: " + description
+                        + ", sıcaklık " + current.optDouble("temperature_2m") + " derece"
+                        + ", hissedilen " + current.optDouble("apparent_temperature") + " derece"
+                        + ", nem yüzde " + current.optInt("relative_humidity_2m")
+                        + ", rüzgâr saatte " + current.optDouble("wind_speed_10m") + " kilometre."
+                        + (current.optDouble("precipitation") > 0 ? " Yağış görülüyor." : "");
+                main.post(() -> { if (!destroyed) say(report); });
+            } catch (Exception e) {
+                Log.w(TAG, "weather request failed", e);
+                main.post(() -> { if (!destroyed) say("Hava durumu bilgisi alınamadı efendim. İnternet bağlantısını kontrol edin."); });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+        return "Konumunuza göre güncel hava durumunu sorguluyorum efendim.";
+    }
+
+    private String weatherDescription(int code) {
+        if (code == 0) return "açık";
+        if (code == 1 || code == 2) return "az bulutlu";
+        if (code == 3) return "kapalı";
+        if (code == 45 || code == 48) return "sisli";
+        if (code >= 51 && code <= 57) return "çisenti";
+        if (code >= 61 && code <= 67) return "yağmurlu";
+        if (code >= 71 && code <= 77) return "kar yağışlı";
+        if (code >= 80 && code <= 82) return "sağanak yağışlı";
+        if (code >= 85 && code <= 86) return "kar sağanaklı";
+        if (code >= 95) return "gök gürültülü fırtınalı";
+        return "hava durumu değişken";
+    }
+
     /* ============================ arama ============================ */
 
     private boolean hasCallPermissions() {
@@ -1896,6 +1999,43 @@ public class MainActivity extends Activity implements RecognitionListener {
         prefs.edit().putString("notes", sb.toString()).apply();
     }
 
+    private void trimHistory() {
+        while (history.size() > 12) history.remove(0);
+    }
+
+    private void loadChatHistory() {
+        history.clear();
+        String raw = prefs.getString("chat_history", "");
+        if (raw.isEmpty()) return;
+        try {
+            JSONArray saved = new JSONArray(raw);
+            int start = Math.max(0, saved.length() - 12);
+            for (int i = start; i < saved.length(); i++) {
+                JSONObject item = saved.optJSONObject(i);
+                if (item == null) continue;
+                String role = item.optString("role", "");
+                String message = item.optString("text", "");
+                if (("user".equals(role) || "assistant".equals(role)) && !message.trim().isEmpty()) {
+                    history.add(new String[]{role, message});
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "chat history could not be loaded", e);
+        }
+    }
+
+    private void saveChatHistory() {
+        try {
+            JSONArray saved = new JSONArray();
+            for (String[] item : history) {
+                saved.put(new JSONObject().put("role", item[0]).put("text", item[1]));
+            }
+            prefs.edit().putString("chat_history", saved.toString()).apply();
+        } catch (Exception e) {
+            Log.w(TAG, "chat history could not be saved", e);
+        }
+    }
+
     /* ============================ Gemini + araclar ============================ */
 
     private void checkAiStatus() {
@@ -1956,6 +2096,14 @@ public class MainActivity extends Activity implements RecognitionListener {
         d.put(fn("flashlight", "El fenerini açar ya da kapatır.",
                 new JSONObject().put("on", bool("Açmak için true")), "on"));
         d.put(fn("get_battery", "Pil seviyesini ve şarj durumunu söyler.", null));
+        d.put(fn("get_device_status", "Pil, boş depolama alanı ve internet bağlantısı dahil telefon durum raporunu verir.", null));
+        d.put(fn("get_weather", "Kullanıcının mevcut konumuna göre güncel hava durumunu getirir ve sesli bildirir.", null));
+        d.put(fn("get_notes", "Kullanıcının bu cihazda kaydettiği notları ve hatırladığı bilgileri listeler.", null));
+        d.put(fn("set_reminder", "Belirtilen saat için Android Saat uygulamasına hatırlatma alarmı kurar.",
+                new JSONObject()
+                        .put("hour", integer("Saat, 0-23"))
+                        .put("minute", integer("Dakika, 0-59"))
+                        .put("title", str("Hatırlatma başlığı")), "hour", "minute", "title"));
         d.put(fn("save_note", "Kullanıcı için bir not kaydeder.",
                 new JSONObject().put("text", str("Not metni")), "text"));
         d.put(fn("save_goal", "Kullanıcının aktif hedefini kaydeder.",
@@ -2207,7 +2355,8 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         final int gen = aiGeneration.incrementAndGet();
         history.add(new String[]{"user", text});
-        if (history.size() > 12) history.remove(0);
+        trimHistory();
+        saveChatHistory();
         if (subText != null) subText.setText("Düşünüyorum efendim…");
         setState(2);
 
@@ -2308,6 +2457,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 setState(0);
                 if (r != null && !r.isEmpty()) {
                     history.add(new String[]{"assistant", r});
+                    trimHistory();
+                    saveChatHistory();
                     say(r);
                 } else if (!hasGemini && !hasGroq) {
                     say("AI anahtarı bulunamadı efendim.");
@@ -2371,6 +2522,31 @@ public class MainActivity extends Activity implements RecognitionListener {
                 return torchTool(a.optBoolean("on", true));
             case "get_battery":
                 return batteryText();
+            case "get_device_status":
+                return deviceStatusText();
+            case "get_weather":
+                return requestCurrentWeather();
+            case "get_notes":
+                return notesText();
+            case "set_reminder": {
+                int h = a.optInt("hour", -1);
+                int mi = a.optInt("minute", 0);
+                String title = a.optString("title", "JARVIS hatırlatması").trim();
+                if (h < 0 || h > 23 || mi < 0 || mi > 59) return "Geçersiz hatırlatma saati.";
+                if (title.isEmpty()) title = "JARVIS hatırlatması";
+                try {
+                    Intent alarm = new Intent(AlarmClock.ACTION_SET_ALARM)
+                            .putExtra(AlarmClock.EXTRA_HOUR, h)
+                            .putExtra(AlarmClock.EXTRA_MINUTES, mi)
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, title)
+                            .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+                    alarm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(alarm);
+                    return String.format(Locale.US, "%s hatırlatması %02d:%02d için Saat uygulamasına iletildi.", title, h, mi);
+                } catch (Exception e) {
+                    return "Hatırlatma alarmı oluşturulamadı.";
+                }
+            }
             case "save_note": {
                 String note = a.optString("text").trim();
                 if (note.isEmpty()) return "Not boş.";
