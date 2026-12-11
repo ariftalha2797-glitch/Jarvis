@@ -2746,7 +2746,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             double speed = (state == 1) ? 0.00135 : (state == 2 || state == 3) ? 0.0017 : 0.00075;
             double angleY = elapsed * speed;
             double angleX = 0.22 * Math.sin(elapsed * 0.00022);
-            float orbitAngle = (float) ((elapsed * 0.012) % 360.0f);
             float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(elapsed / 220.0));
             int primaryColor = (state == 1) ? C_RED_SOFT : C_RED;
 
@@ -2758,8 +2757,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             paint.clearShadowLayer();
 
             paint.setStyle(Paint.Style.STROKE);
-            canvas.save();
-            canvas.rotate(orbitAngle * 0.45f, cx, baseCy);
+            // Alt tabandaki kırmızı halkalar sabittir; dönüş animasyonu uygulanmaz.
             for (int r = 1; r <= 4; r++) {
                 float rx = sphereR * (0.35f + r * 0.24f);
                 float ry = rx * 0.24f;
@@ -2767,7 +2765,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 paint.setColor(r == 1 ? C_RED_SOFT : (r == 2 ? C_RED : withAlpha(C_RED, 0x66)));
                 canvas.drawOval(cx - rx, baseCy - ry, cx + rx, baseCy + ry, paint);
             }
-            canvas.restore();
 
             // Tabandan küreye yükselen ışık demeti çizgileri
             paint.setStrokeWidth(dp(0.8f));
@@ -2778,18 +2775,9 @@ public class MainActivity extends Activity implements RecognitionListener {
                 canvas.drawLine(bottomX, baseCy, topX, sphereCy + sphereR * 0.55f, paint);
             }
 
-            // 2. Sağ ve Sol Yan HUD Kavis Göstergeleri
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(withAlpha(C_RED, 0x88));
-            float arcR = Math.min(w * 0.45f, h * 0.36f);
-            canvas.save();
-            canvas.rotate(orbitAngle * 0.7f, cx, sphereCy);
-            canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, -35, 70, false, paint);
-            canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, 145, 70, false, paint);
-            canvas.restore();
+            // 2. Yanlardaki parantez biçimli kavisler kaldırıldı.
 
-            // 3. Güneş Sistemi tarzı yörüngeler: her halka ve uydusu
-            // kendi yavaş hızında hareket eder. Noktalar elipsin üzerinde hesaplanır.
+            // 3. Güneş Sistemi tarzı sabit yörünge halkaları ve üzerlerinde yavaşça ilerleyen noktalar.
             float orbitA = sphereR * 1.52f;
             float orbitB = sphereR * 0.43f;
             float orbitA2 = sphereR * 1.78f;
@@ -2798,7 +2786,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             float orbitB3 = sphereR * 0.34f;
 
             // Birinci yörünge
-            float a1 = (float) Math.toRadians((elapsed * 0.018) % 360.0);
+            float a1 = (float) (elapsed * 0.018 * Math.PI / 180.0);
             canvas.save();
             canvas.translate(cx, sphereCy);
             canvas.rotate(-18f);
@@ -2815,7 +2803,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.restore();
 
             // İkinci, daha geniş ve daha yavaş yörünge
-            float a2 = (float) Math.toRadians((elapsed * 0.010) % 360.0);
+            float a2 = (float) (elapsed * 0.010 * Math.PI / 180.0);
             canvas.save();
             canvas.translate(cx, sphereCy);
             canvas.rotate(27f);
@@ -2832,7 +2820,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.restore();
 
             // Üçüncü, iç yörünge ters yönde ve ağır hareket eder
-            float a3 = (float) Math.toRadians((-(elapsed * 0.014)) % 360.0);
+            float a3 = (float) (-elapsed * 0.014 * Math.PI / 180.0);
             canvas.save();
             canvas.translate(cx, sphereCy);
             canvas.rotate(7f);
