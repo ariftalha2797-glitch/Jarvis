@@ -2567,136 +2567,215 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void showSettings() {
-        LinearLayout ll = new LinearLayout(this);
-        ll.setOrientation(LinearLayout.VERTICAL);
-        ll.setPadding(dp(20), dp(14), dp(20), dp(6));
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(20), dp(18), dp(20), dp(12));
 
-        final CheckBox wake = new CheckBox(this);
-        wake.setText("\"Jarvis\" ile uyandır");
-        wake.setTextColor(C_TEXT);
-        wake.setChecked(wakeOn);
-        ll.addView(wake);
+        TextView intro = new TextView(this);
+        intro.setText("JARVIS ayarlarını buradan yönetebilirsiniz.");
+        intro.setTextColor(C_MUTED);
+        intro.setTextSize(13);
+        intro.setPadding(0, 0, 0, dp(12));
+        layout.addView(intro);
+
+        Button permissions = smallButton("İZİNLER");
+        permissions.setOnClickListener(v -> showPermissionsSettings());
+        layout.addView(permissions);
+
+        Button personalization = smallButton("KİŞİSELLEŞTİRME");
+        personalization.setOnClickListener(v -> showPersonalizationSettings());
+        layout.addView(personalization);
+
+        new AlertDialog.Builder(this)
+                .setTitle("AYARLAR")
+                .setView(layout)
+                .setNegativeButton("KAPAT", null)
+                .show();
+    }
+
+    private void showPermissionsSettings() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        TextView info = new TextView(this);
+        info.setText("JARVIS'in kullanacağınız özellikleri için gereken izinleri buradan verebilirsiniz. İstemediğiniz izinleri vermek zorunda değilsiniz.");
+        info.setTextColor(C_MUTED);
+        info.setTextSize(12);
+        info.setPadding(0, 0, 0, dp(12));
+        layout.addView(info);
+
+        addPermissionRow(layout, "Mikrofon", "Sesli komutları dinlemek için",
+                hasPermissions(Manifest.permission.RECORD_AUDIO),
+                () -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC));
+
+        addPermissionRow(layout, "Kamera", "Fotoğraf çekme özelliği için",
+                hasPermissions(Manifest.permission.CAMERA),
+                () -> requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM));
+
+        addPermissionRow(layout, "Konum", "Konum ve harita komutları için",
+                hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                () -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION));
+
+        addPermissionRow(layout, "Rehber ve arama", "Kişi bulma ve arama komutları için",
+                hasPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
+                () -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE}, REQ_CALL));
+
+        addPermissionRow(layout, "Takvim", "Takvim etkinliklerini okuyabilmek için",
+                hasPermissions(Manifest.permission.READ_CALENDAR),
+                () -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, REQ_CAL));
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            addPermissionRow(layout, "Bildirim gönderme", "JARVIS bildirimleri için",
+                    hasPermissions(Manifest.permission.POST_NOTIFICATIONS),
+                    () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
+        } else {
+            addPermissionRow(layout, "Bildirim gönderme", "Bu Android sürümünde ayrıca izin gerekmiyor",
+                    true, () -> { });
+        }
+
+        addPermissionRow(layout, "Bildirim erişimi", "Bildirimleri okuyabilmek için özel erişim",
+                isNotificationAccessEnabled(),
+                () -> openPermissionSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+
+        addPermissionRow(layout, "Erişilebilirlik erişimi", "Ekrandaki öğelerle işlem yapabilmek için özel erişim",
+                isAccessibilityEnabled(),
+                () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+
+        Button appSettings = smallButton("UYGULAMA İZİN AYARLARINI AÇ");
+        appSettings.setOnClickListener(v -> {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        });
+        layout.addView(appSettings);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(layout);
+        new AlertDialog.Builder(this)
+                .setTitle("İZİNLER")
+                .setView(scroll)
+                .setPositiveButton("TAMAM", null)
+                .show();
+    }
+
+    private void addPermissionRow(LinearLayout parent, String title, String description,
+                                  boolean granted, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(10), dp(9), dp(10), dp(9));
+
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(C_CARD);
+        background.setCornerRadius(dp(10));
+        row.setBackground(background);
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextColor(C_TEXT);
+        name.setTextSize(14);
+        name.setTypeface(null, Typeface.BOLD);
+        row.addView(name);
+
+        TextView detail = new TextView(this);
+        detail.setText(description);
+        detail.setTextColor(C_MUTED);
+        detail.setTextSize(11);
+        row.addView(detail);
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView status = new TextView(this);
+        status.setText(granted ? "İzin verildi" : "İzin gerekli");
+        status.setTextColor(granted ? 0xFF79E8B0 : C_RED_SOFT);
+        status.setTextSize(12);
+        bottom.addView(status, new LinearLayout.LayoutParams(0, dp(40), 1));
+
+        Button button = smallButton(granted ? "AYARLA" : "İZİN VER");
+        button.setOnClickListener(v -> action.run());
+        bottom.addView(button);
+        row.addView(bottom);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(row, params);
+    }
+
+    private boolean hasPermissions(String... permissions) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        for (String permission : permissions) {
+            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return false;
+        }
+        return true;
+    }
+
+    private boolean isNotificationAccessEnabled() {
+        String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return enabled != null && enabled.contains(getPackageName());
+    }
+
+    private boolean isAccessibilityEnabled() {
+        String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getPackageName());
+    }
+
+    private void openPermissionSettings(String action) {
+        try {
+            startActivity(new Intent(action));
+        } catch (Exception e) {
+            Toast.makeText(this, "Ayar ekranı açılamadı.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showPersonalizationSettings() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(20), dp(16), dp(20), dp(10));
+
+        TextView info = new TextView(this);
+        info.setText("JARVIS'in görünümünü ve konuşma sesini değiştirin.");
+        info.setTextColor(C_MUTED);
+        info.setTextSize(12);
+        info.setPadding(0, 0, 0, dp(12));
+        layout.addView(info);
 
         Button themeButton = smallButton("ARAYÜZ RENGİNİ DEĞİŞTİR");
         themeButton.setOnClickListener(v -> showThemePicker());
-        ll.addView(themeButton);
+        layout.addView(themeButton);
 
         Button voiceButton = smallButton("JARVIS SESİNİ DEĞİŞTİR");
         voiceButton.setOnClickListener(v -> showVoicePicker());
-        ll.addView(voiceButton);
+        layout.addView(voiceButton);
+
+        final CheckBox wake = new CheckBox(this);
+        wake.setText("Jarvis adıyla uyandır");
+        wake.setTextColor(C_TEXT);
+        wake.setButtonTintList(ColorStateList.valueOf(C_RED_SOFT));
+        wake.setChecked(wakeOn);
+        layout.addView(wake);
 
         final CheckBox proactive = new CheckBox(this);
-        proactive.setText("Nöbet modu (sormadan haber ver)");
+        proactive.setText("Nöbet modu");
         proactive.setTextColor(C_TEXT);
+        proactive.setButtonTintList(ColorStateList.valueOf(C_RED_SOFT));
         proactive.setChecked(proactiveOn);
-        ll.addView(proactive);
-
-        Button permMic = smallButton("MİKROFON İZNİ");
-        permMic.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-            }
-        });
-        ll.addView(permMic);
-
-        Button permCam = smallButton("KAMERA İZNİ");
-        permCam.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_PERM);
-            }
-        });
-        ll.addView(permCam);
-
-        Button permLoc = smallButton("KONUM İZNİ");
-        permLoc.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                requestPermissions(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
-            }
-        });
-        ll.addView(permLoc);
-
-        Button permCall = smallButton("REHBER VE ARAMA İZNİ");
-        permCall.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                requestPermissions(new String[]{
-                        Manifest.permission.READ_CONTACTS,
-                        Manifest.permission.CALL_PHONE}, REQ_CALL);
-            }
-        });
-        ll.addView(permCall);
-
-        Button permCal = smallButton("TAKVİM İZNİ");
-        permCal.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                requestPermissions(new String[]{
-                        Manifest.permission.READ_CALENDAR,
-                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_CAL);
-            }
-        });
-        ll.addView(permCal);
-
-        Button permNotif = smallButton("BİLDİRİM İZNİ");
-        permNotif.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
-            } else {
-                Toast.makeText(this, "Bu sürümde bildirim izni gerekmiyor.", Toast.LENGTH_SHORT).show();
-            }
-        });
-        ll.addView(permNotif);
-
-        Button permListener = smallButton("BİLDİRİM ERİŞİMİ (MESAJ OKUMA)");
-        permListener.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "Ayar ekranı açılamadı.", Toast.LENGTH_SHORT).show();
-            }
-        });
-        ll.addView(permListener);
-
-        Button permAccess = smallButton("TAM KONTROL (ERİŞİLEBİLİRLİK)");
-        permAccess.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "Ayar ekranı açılamadı.", Toast.LENGTH_SHORT).show();
-            }
-        });
-        ll.addView(permAccess);
-
-        Button appSettings = smallButton("UYGULAMA AYARLARI");
-        appSettings.setOnClickListener(v -> {
-            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            i.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        });
-        ll.addView(appSettings);
-
-        TextView hint = new TextView(this);
-        hint.setText("AI beyni: Gemini\nJARVIS v1.7 · kırmızı HUD tema");
-        hint.setTextColor(C_MUTED);
-        hint.setTextSize(10);
-        hint.setPadding(0, dp(10), 0, 0);
-        ll.addView(hint);
-
-        ScrollView sv = new ScrollView(this);
-        sv.addView(ll);
+        layout.addView(proactive);
 
         new AlertDialog.Builder(this)
-                .setTitle("Sistem ayarları")
-                .setView(sv)
-                .setPositiveButton("KAYDET", (d, w) -> {
-                    voiceOn = true;
+                .setTitle("KİŞİSELLEŞTİRME")
+                .setView(layout)
+                .setPositiveButton("KAYDET", (dialog, which) -> {
                     boolean newWake = wake.isChecked();
                     prefs.edit().putBoolean("voice", true).putBoolean("wake", newWake).apply();
                     wakeOn = newWake;
+
                     boolean newProactive = proactive.isChecked();
-                    if (newProactive != proactiveOn) {
-                        setProactive(newProactive);                    }
+                    if (newProactive != proactiveOn) setProactive(newProactive);
                     syncJarvisService();
+
                     if (wakeOn) {
                         say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
                     } else {
