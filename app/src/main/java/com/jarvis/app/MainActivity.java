@@ -2736,41 +2736,51 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void showSecurityCenter() {
         LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
-        TextView intro = new TextView(this);
-        intro.setText("Kontrol yalnızca siz başlattığınızda çalışır. JARVIS kendi uygulama izinlerini kontrol eder; tüm dosyaları tarayan bir antivirüs değildir.");
-        intro.setTextColor(C_MUTED); intro.setTextSize(13); intro.setPadding(0, 0, 0, dp(12));
-        panel.addView(intro);
+        panel.setOrientation(LinearLayout.VERTICAL); panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(dp(18), dp(14), dp(18), dp(12));
+        TextView orb = new TextView(this);
+        orb.setText("◉"); orb.setTextColor(C_RED_SOFT); orb.setTextSize(64); orb.setGravity(Gravity.CENTER); orb.setShadowLayer(dp(18), 0, 0, C_RED);
+        panel.addView(orb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(112)));
+        TextView status = new TextView(this); status.setText("GÜVENLİK SİSTEMİ HAZIR"); status.setTextColor(C_TEXT); status.setTextSize(14); status.setGravity(Gravity.CENTER); status.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); panel.addView(status);
+        TextView detail = new TextView(this); detail.setText("Tarama yalnızca siz başlattığınızda yapılır."); detail.setTextColor(C_MUTED); detail.setTextSize(12); detail.setGravity(Gravity.CENTER); detail.setPadding(0, dp(6), 0, dp(12)); panel.addView(detail);
+        android.widget.ProgressBar progress = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setMax(100); progress.setProgress(0);
+        panel.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        TextView result = new TextView(this); result.setTextColor(C_TEXT); result.setTextSize(12); result.setPadding(0, dp(12), 0, dp(8)); panel.addView(result);
         Button scan = smallButton("TARAMAYI BAŞLAT"); panel.addView(scan);
-        TextView result = new TextView(this); result.setTextColor(C_TEXT); result.setTextSize(13);
-        result.setPadding(0, dp(14), 0, dp(8)); panel.addView(result);
-        Button protect = smallButton("GOOGLE PLAY PROTECT AC");
-        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pp.topMargin = dp(8); panel.addView(protect, pp);
-        protect.setOnClickListener(v -> {
-            try {
-                Intent i = new Intent("com.google.android.gms.security.settings");
-                if (i.resolveActivity(getPackageManager()) == null) i = new Intent(Settings.ACTION_SECURITY_SETTINGS);
-                startActivity(i);
-            } catch (Exception e) { openPermissionSettings(Settings.ACTION_SECURITY_SETTINGS); }
-        });
+        Button protect = smallButton("GOOGLE PLAY PROTECT'İ AÇ");
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); pp.topMargin = dp(8); panel.addView(protect, pp);
+        protect.setOnClickListener(v -> { try { Intent i = new Intent("com.google.android.gms.security.settings"); if (i.resolveActivity(getPackageManager()) == null) i = new Intent(Settings.ACTION_SECURITY_SETTINGS); startActivity(i); } catch (Exception e) { openPermissionSettings(Settings.ACTION_SECURITY_SETTINGS); } });
+        final String[] frames = {"◉", "◎", "⦿", "◉"}; final int[] frame = {0}; final int[] pct = {0}; final boolean[] running = {false};
+        final Runnable animation = new Runnable() { @Override public void run() { if (!running[0]) return; frame[0] = (frame[0] + 1) % frames.length; orb.setText(frames[frame[0]]); if (pct[0] < 90) pct[0] = Math.min(90, pct[0] + 3); progress.setProgress(pct[0]); status.setText("TARAMA SÜRÜYOR  " + pct[0] + "%"); main.postDelayed(this, 110); } };
         scan.setOnClickListener(v -> {
-            StringBuilder report = new StringBuilder();
-            report.append("JARVIS GUVENLIK KONTROLU\\n\\n");
-            appendSecurityCheck(report, "Mikrofon izni", hasPermissions(Manifest.permission.RECORD_AUDIO));
-            appendSecurityCheck(report, "Kamera izni", hasPermissions(Manifest.permission.CAMERA));
-            appendSecurityCheck(report, "Konum izni", hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION));
-            appendSecurityCheck(report, "Bildirim erisimi", isNotificationAccessEnabled());
-            appendSecurityCheck(report, "Erisilebilirlik erisimi", isAccessibilityEnabled());
-            report.append("\\nBu kontroller JARVIS izinlerini gosterir; diger uygulamalari veya dosyalari taramaz. Cihaz taramasi icin Google Play Protect kullanin.");
-            result.setText(report.toString());
+            if (running[0]) return; running[0] = true; pct[0] = 0; result.setText(""); scan.setEnabled(false); detail.setText("Yüklü ve başlatılabilir uygulamalar inceleniyor..."); main.post(animation);
+            new Thread(() -> {
+                int appCount = 0; int permissionAttention = 0; StringBuilder names = new StringBuilder();
+                try {
+                    Intent launcher = new Intent(Intent.ACTION_MAIN, null); launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+                    List<ResolveInfo> apps = getPackageManager().queryIntentActivities(launcher, 0); Set<String> seen = new HashSet<>();
+                    for (ResolveInfo info : apps) {
+                        if (info.activityInfo == null || info.activityInfo.packageName == null) continue;
+                        String pkg = info.activityInfo.packageName; if (!seen.add(pkg)) continue; appCount++;
+                        try {
+                            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
+                            String[] requested = pi.requestedPermissions; boolean sensitive = false;
+                            if (requested != null) for (String permission : requested) {
+                                if (Manifest.permission.RECORD_AUDIO.equals(permission) || Manifest.permission.CAMERA.equals(permission) || Manifest.permission.ACCESS_FINE_LOCATION.equals(permission) || Manifest.permission.ACCESS_COARSE_LOCATION.equals(permission) || Manifest.permission.READ_CONTACTS.equals(permission) || Manifest.permission.READ_SMS.equals(permission) || Manifest.permission.SEND_SMS.equals(permission)) { sensitive = true; break; }
+                            }
+                            if (sensitive) { permissionAttention++; if (names.length() < 420) { CharSequence label = info.loadLabel(getPackageManager()); names.append("• ").append(label == null ? pkg : label.toString()).append("\\n"); } }
+                        } catch (Exception ignored) { }
+                    }
+                } catch (Exception e) { Log.e(TAG, "Security inventory failed", e); }
+                final int total = appCount; final int attention = permissionAttention; final String appNames = names.toString();
+                main.post(() -> {
+                    running[0] = false; main.removeCallbacks(animation); pct[0] = 100; progress.setProgress(100); orb.setText("◉"); status.setText("KONTROL TAMAMLANDI  100%"); detail.setText("İncelenen başlatılabilir uygulama: " + total);
+                    String report = "Uygulama envanteri: " + total + "\\nİncelenmesi faydalı izinler isteyen uygulama: " + attention + "\\n\\nBu izinler tek başına zararlı yazılım kanıtı değildir. JARVIS uygulamaların dosyalarını veya kodlarını virüs imzalarına karşı taramaz." + (appNames.isEmpty() ? "" : "\\n\\nİzin isteği bulunan uygulamalardan bazıları:\\n" + appNames) + "\\nCihazın zararlı yazılım taraması için Google Play Protect kullanın.";
+                    result.setText(report); scan.setEnabled(true);
+                });
+            }).start();
         });
-        new AlertDialog.Builder(this).setTitle("JARVIS GUVENLIK MERKEZI").setView(panel).setPositiveButton("KAPAT", null).show();
-    }
-
-    private void appendSecurityCheck(StringBuilder report, String name, boolean granted) {
-        report.append(granted ? "✓ " : "• ").append(name).append(": ").append(granted ? "Acik" : "Kapali").append("\\n");
+        new AlertDialog.Builder(this).setTitle("JARVIS GÜVENLİK MERKEZİ").setView(panel).setPositiveButton("KAPAT", (d, w) -> { running[0] = false; main.removeCallbacks(animation); }).show();
     }
     private void showPermissionsSettings() {
         LinearLayout layout = new LinearLayout(this);
