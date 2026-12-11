@@ -2747,7 +2747,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             double angleY = elapsed * speed;
             double angleX = 0.22 * Math.sin(elapsed * 0.00022);
             float orbitAngle = (float) ((elapsed * 0.012) % 360.0f);
-            float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(now / 220.0));
+            float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(elapsed / 220.0));
             int primaryColor = (state == 1) ? C_RED_SOFT : C_RED;
 
             // 1. Alt Hologram Projeksiyon Tabanı
