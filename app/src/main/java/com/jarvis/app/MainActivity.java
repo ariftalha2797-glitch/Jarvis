@@ -1421,7 +1421,8 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private String requestCurrentWeather() {
-        if (!hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+        if (!hasPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                && !hasPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
             return "Hava durumu için konum izni isteniyor efendim. İzin verdikten sonra tekrar sorun.";
