@@ -897,8 +897,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             } catch (Exception ignored) {
             }
             recognizer = null;
-        }
-    }
+        }    }
 
     private void startListening() {
         if (destroyed || speakingNow) return;
@@ -1797,8 +1796,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             return;
         }
         say("Konumunuzu arıyorum efendim…");
-        final boolean[] delivered = new boolean[]{false};
-        final LocationListener listener = new LocationListener() {
+        final boolean[] delivered = new boolean[]{false};        final LocationListener listener = new LocationListener() {
             @Override
             public void onLocationChanged(Location location) {
                 if (delivered[0] || location == null) return;
@@ -2697,8 +2695,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                     wakeOn = newWake;
                     boolean newProactive = proactive.isChecked();
                     if (newProactive != proactiveOn) {
-                        setProactive(newProactive);
-                    }
+                        setProactive(newProactive);                    }
                     syncJarvisService();
                     if (wakeOn) {
                         say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
@@ -2713,6 +2710,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private class ReactorView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int state = 0;
+        private final long animationStartMs = System.currentTimeMillis();
         private final float[][] sphereNodes = new float[42][3];
 
         public ReactorView(Activity context) {
@@ -2744,11 +2742,11 @@ public class MainActivity extends Activity implements RecognitionListener {
             float baseCy = h * 0.84f;
             float sphereR = Math.min(w * 0.31f, h * 0.27f);
 
-            long now = System.currentTimeMillis();
-            double speed = (state == 1) ? 0.0022 : (state == 2 || state == 3) ? 0.0030 : 0.0009;
-            double angleY = now * speed;
-            double angleX = 0.28 * Math.sin(now * 0.0007);
-            float orbitAngle = (float) Math.toDegrees(angleY);
+            long elapsed = System.currentTimeMillis() - animationStartMs;
+            double speed = (state == 1) ? 0.00135 : (state == 2 || state == 3) ? 0.0017 : 0.00075;
+            double angleY = elapsed * speed;
+            double angleX = 0.22 * Math.sin(elapsed * 0.00022);
+            float orbitAngle = (float) ((elapsed * 0.012) % 360.0f);
             float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(now / 220.0));
             int primaryColor = (state == 1) ? C_RED_SOFT : C_RED;
 
@@ -2790,38 +2788,63 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, 145, 70, false, paint);
             canvas.restore();
 
-            // 3. Küre Etrafındaki Dönen Eğimli Yörünge Halkaları
-            // Halkalar kürenin dönüş açısıyla senkronize döner.
+            // 3. Güneş Sistemi tarzı yörüngeler: her halka ve uydusu
+            // kendi yavaş hızında hareket eder. Noktalar elipsin üzerinde hesaplanır.
+            float orbitA = sphereR * 1.52f;
+            float orbitB = sphereR * 0.43f;
+            float orbitA2 = sphereR * 1.78f;
+            float orbitB2 = sphereR * 0.52f;
+            float orbitA3 = sphereR * 1.30f;
+            float orbitB3 = sphereR * 0.34f;
 
-            // İç halka saat yönünde döner.
+            // Birinci yörünge
+            float a1 = (float) Math.toRadians((elapsed * 0.018) % 360.0);
             canvas.save();
             canvas.translate(cx, sphereCy);
-            canvas.rotate(-16f + orbitAngle);
+            canvas.rotate(-18f);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.8f));
-            paint.setColor(withAlpha(C_RED_SOFT, 0xDD));
-            canvas.drawOval(-sphereR * 1.48f, -sphereR * 0.42f,
-                    sphereR * 1.48f, sphereR * 0.42f, paint);
+            paint.setStrokeWidth(dp(1.7f));
+            paint.setColor(withAlpha(C_RED_SOFT, 0xCC));
+            canvas.drawOval(-orbitA, -orbitB, orbitA, orbitB, paint);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(C_RED_SOFT);
-            paint.setShadowLayer(dp(8), 0, 0, C_RED);
-            canvas.drawCircle(sphereR * 1.48f, 0, dp(3.2f), paint);
+            paint.setShadowLayer(dp(9), 0, 0, C_RED_SOFT);
+            canvas.drawCircle((float) (orbitA * Math.cos(a1)),
+                    (float) (orbitB * Math.sin(a1)), dp(4f), paint);
             paint.clearShadowLayer();
             canvas.restore();
 
-            // Dış halka ters yönde ve biraz daha yavaş döner.
+            // İkinci, daha geniş ve daha yavaş yörünge
+            float a2 = (float) Math.toRadians((elapsed * 0.010) % 360.0);
             canvas.save();
             canvas.translate(cx, sphereCy);
-            canvas.rotate(24f - orbitAngle * 0.62f);
+            canvas.rotate(27f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.15f));
+            paint.setColor(withAlpha(C_RED_SOFT, 0x88));
+            canvas.drawOval(-orbitA2, -orbitB2, orbitA2, orbitB2, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(C_TEXT);
+            paint.setShadowLayer(dp(8), 0, 0, C_RED_SOFT);
+            canvas.drawCircle((float) (orbitA2 * Math.cos(a2)),
+                    (float) (orbitB2 * Math.sin(a2)), dp(3.2f), paint);
+            paint.clearShadowLayer();
+            canvas.restore();
+
+            // Üçüncü, iç yörünge ters yönde ve ağır hareket eder
+            float a3 = (float) Math.toRadians((-(elapsed * 0.014)) % 360.0);
+            canvas.save();
+            canvas.translate(cx, sphereCy);
+            canvas.rotate(7f);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.0f));
-            paint.setColor(withAlpha(C_RED_SOFT, 0x77));
-            canvas.drawOval(-sphereR * 1.62f, -sphereR * 0.48f,
-                    sphereR * 1.62f, sphereR * 0.48f, paint);
+            paint.setColor(withAlpha(C_RED, 0x99));
+            canvas.drawOval(-orbitA3, -orbitB3, orbitA3, orbitB3, paint);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x99FFFFF0);
-            paint.setShadowLayer(dp(6), 0, 0, C_RED_SOFT);
-            canvas.drawCircle(-sphereR * 1.62f, 0, dp(2.2f), paint);
+            paint.setColor(C_RED);
+            paint.setShadowLayer(dp(7), 0, 0, C_RED);
+            canvas.drawCircle((float) (orbitA3 * Math.cos(a3)),
+                    (float) (orbitB3 * Math.sin(a3)), dp(2.8f), paint);
             paint.clearShadowLayer();
             canvas.restore();
 
