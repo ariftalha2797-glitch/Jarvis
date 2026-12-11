@@ -196,7 +196,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         applyThemePalette(prefs.getString("theme", "red"));
         voiceOn = true;
         prefs.edit().putBoolean("voice", true).apply();
-        wakeOn = prefs.getBoolean("wake", false);
+        wakeOn = false;
+        prefs.edit().putBoolean("wake", false).apply();
         proactiveOn = prefs.getBoolean("proactive", false);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         loadNotes();
@@ -217,14 +218,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         super.onResume();
         activityResumed = true;
         JarvisService.setActivityVisible(true);
-        if (wakeOn) syncJarvisService();
-        if (!destroyed && wakeOn && !listening && !speakingNow) {
-            main.postDelayed(() -> {
-                if (!destroyed && wakeOn && !listening && !speakingNow) {
-                    startListening();
-                }
-            }, 400L);
-        }
+        // Uyandırma sözcüğü özelliği kaldırıldı; mikrofon yalnızca kullanıcı başlatınca açılır.
     }
 
     @Override
@@ -790,15 +784,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void onSpeechFinished() {
         if (destroyed) return;
-        if (wakeOn && !listening) {
-            main.postDelayed(() -> {
-                if (!destroyed && wakeOn && !listening && !speakingNow) {
-                    startListening();
-                }
-            }, 450L);
-        } else {
-            setState(0);
-        }
+        setState(0);
     }
 
     private void speak(String text) {
@@ -919,9 +905,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             listening = true;
             setState(1);
             if (subText != null) {
-                subText.setText(wakeOn && !awaitingCommand
-                        ? "\"Jarvis\" demenizi bekliyorum…"
-                        : "Dinliyorum efendim…");
+                subText.setText("Dinliyorum efendim…");
             }
             recognizer.startListening(recIntent);
         } catch (Exception e) {
@@ -1013,15 +997,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        if (wakeOn && !speakingNow) {
-            long retryDelay = (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) ? 1600L : 1100L;
-            main.postDelayed(() -> {
-                if (!destroyed && wakeOn && !listening && !speakingNow) {
-                    startListening();
-                }
-            }, retryDelay);
-        }
-    }
+        // Dinleme hatasında otomatik yeniden başlatma yapılmaz.    }
 
     private String pickBestResult(ArrayList<String> list) {
         if (list == null || list.isEmpty()) return "";
@@ -1052,14 +1028,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 setState(0);
                 if (subText != null) subText.setText("Ses anlaşılamadı efendim.");
             }
-            if (wakeOn && !listening && !speakingNow) {
-                main.postDelayed(() -> {
-                    if (!destroyed && wakeOn && !listening && !speakingNow) {
-                        startListening();
-                    }
-                }, 900L);
-            }
-        }
+            // Kullanıcı mikrofon düğmesine yeniden dokunabilir.        }
     }
 
     @Override
@@ -1071,28 +1040,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void onHeard(String text) {
-        if (wakeOn && !awaitingCommand) {
-            String t = norm(text);
-            boolean hasWake = WAKE_NORM.matcher(t).find();
-            if (!hasWake) {
-                main.postDelayed(() -> {
-                    if (!destroyed && wakeOn && !listening && !speakingNow) {
-                        startListening();
-                    }
-                }, 500L);
-                return;
-            }
-            String stripped = WAKE_RAW.matcher(text).replaceAll("").trim();
-            if (!stripped.isEmpty()) {
-                awaitingCommand = false;
-                submit(stripped);
-                return;
-            }
-            awaitingCommand = true;
-            addBubble(text, true);
-            say("Efendim?");
-            return;
-        }
         awaitingCommand = false;
         submit(text);
     }
@@ -2750,13 +2697,6 @@ public class MainActivity extends Activity implements RecognitionListener {
         voiceButton.setOnClickListener(v -> showVoicePicker());
         layout.addView(voiceButton);
 
-        final CheckBox wake = new CheckBox(this);
-        wake.setText("Jarvis adıyla uyandır");
-        wake.setTextColor(C_TEXT);
-        wake.setButtonTintList(ColorStateList.valueOf(C_RED_SOFT));
-        wake.setChecked(wakeOn);
-        layout.addView(wake);
-
         final CheckBox proactive = new CheckBox(this);
         proactive.setText("Nöbet modu");
         proactive.setTextColor(C_TEXT);
@@ -2768,19 +2708,14 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .setTitle("KİŞİSELLEŞTİRME")
                 .setView(layout)
                 .setPositiveButton("KAYDET", (dialog, which) -> {
-                    boolean newWake = wake.isChecked();
-                    prefs.edit().putBoolean("voice", true).putBoolean("wake", newWake).apply();
-                    wakeOn = newWake;
+                    prefs.edit().putBoolean("voice", true).putBoolean("wake", false).apply();
+                    wakeOn = false;
 
                     boolean newProactive = proactive.isChecked();
                     if (newProactive != proactiveOn) setProactive(newProactive);
                     syncJarvisService();
 
-                    if (wakeOn) {
-                        say("Uyandırma sözcüğü açık efendim. Adımı söylemeniz yeterli.");
-                    } else {
-                        stopListening();
-                    }
+                    stopListening();
                 })
                 .setNegativeButton("KAPAT", null)
                 .show();
