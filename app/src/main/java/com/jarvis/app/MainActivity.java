@@ -2637,17 +2637,39 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, -35, 70, false, paint);
             canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, 145, 70, false, paint);
 
-            // 3. Küre Etrafındaki Eğimli Yörünge Halkaları
+            // 3. Küre Etrafındaki Dönen Eğimli Yörünge Halkaları
+            float orbitAngle = (now * 0.012f) % 360f;
+
+            // İç halka saat yönünde döner.
             canvas.save();
             canvas.translate(cx, sphereCy);
-            canvas.rotate(-16f);
+            canvas.rotate(-16f + orbitAngle);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.6f));
-            paint.setColor(0xCCFF4657);
-            canvas.drawOval(-sphereR * 1.48f, -sphereR * 0.42f, sphereR * 1.48f, sphereR * 0.42f, paint);
-            paint.setStrokeWidth(dp(0.9f));
-            paint.setColor(0x66FF8790);
-            canvas.drawOval(-sphereR * 1.62f, -sphereR * 0.48f, sphereR * 1.62f, sphereR * 0.48f, paint);
+            paint.setStrokeWidth(dp(1.8f));
+            paint.setColor(0xDDFF4657);
+            canvas.drawOval(-sphereR * 1.48f, -sphereR * 0.42f,
+                    sphereR * 1.48f, sphereR * 0.42f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFFFA0A8);
+            paint.setShadowLayer(dp(8), 0, 0, C_RED);
+            canvas.drawCircle(sphereR * 1.48f, 0, dp(3.2f), paint);
+            paint.clearShadowLayer();
+            canvas.restore();
+
+            // Dış halka ters yönde ve biraz daha yavaş döner.
+            canvas.save();
+            canvas.translate(cx, sphereCy);
+            canvas.rotate(24f - orbitAngle * 0.62f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.0f));
+            paint.setColor(0x77FF8790);
+            canvas.drawOval(-sphereR * 1.62f, -sphereR * 0.48f,
+                    sphereR * 1.62f, sphereR * 0.48f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x99FFFFF0);
+            paint.setShadowLayer(dp(6), 0, 0, C_RED_SOFT);
+            canvas.drawCircle(-sphereR * 1.62f, 0, dp(2.2f), paint);
+            paint.clearShadowLayer();
             canvas.restore();
 
             // 4. 3B Hologram Küre (Noktalar ve Bağlantı Ağı)
