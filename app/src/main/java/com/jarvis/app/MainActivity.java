@@ -106,7 +106,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static int C_RED = 0xFFFF2B3D;
     private static int C_RED_SOFT = 0xFFFF5F6D;
     private static final int C_TEXT = 0xFFFFE9EC;
-    private static final int C_MUTED = 0xFFC98F97;
+    private static int C_MUTED = 0xFFC98F97;
     private static final int C_CARD = 0xFF16070A;
 
     private static final String GEMINI_URL =
@@ -467,7 +467,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setBackground(hudFrameBg(0x261A0407, C_RED, 12));
+        card.setBackground(hudFrameBg(withAlpha(C_RED, 0x26), C_RED, 12));
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         TextView iconView = new TextView(this);
@@ -540,7 +540,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         bubble.setLineSpacing(dp(2), 1.0f);
         bubble.setPadding(dp(12), dp(9), dp(12), dp(9));
         bubble.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.78f));
-        bubble.setBackground(roundBg(user ? 0x553B1820 : 0x44201820,
+        bubble.setBackground(roundBg(withAlpha(user ? C_RED : C_RED_SOFT, user ? 0x55 : 0x44),
                 user ? C_RED : C_RED_SOFT, 14));
         LinearLayout row = new LinearLayout(this);
         row.setGravity(user ? Gravity.RIGHT : Gravity.LEFT);
@@ -571,6 +571,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         else if ("green".equals(theme)) { C_RED = 0xFF20C878; C_RED_SOFT = 0xFF79E8B0; }
         else if ("cyan".equals(theme)) { C_RED = 0xFF00BFCB; C_RED_SOFT = 0xFF78EAF0; }
         else { C_RED = 0xFFFF2B3D; C_RED_SOFT = 0xFFFF5F6D; }
+        C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
     private void showThemePicker() {
