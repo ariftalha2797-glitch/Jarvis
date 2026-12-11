@@ -1425,7 +1425,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 && !hasPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
-            return "Hava durumu için konum izni isteniyor efendim. İzin verdikten sonra tekrar sorun.";
+            say("Hava durumu için konum izni isteniyor efendim. İzin verdikten sonra tekrar sorun.");
+            return "Konum izni istendi; uygulama kullanıcıya bilgi verdi.";
         }
         LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         Location loc = null;
@@ -1435,7 +1436,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if (loc == null) loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             }
         } catch (SecurityException ignored) { }
-        if (loc == null) return "Güncel konum bulunamadı efendim. Konum servislerini açıp tekrar deneyin.";
+        if (loc == null) {
+            say("Güncel konum bulunamadı efendim. Konum servislerini açıp tekrar deneyin.");
+            return "Konum bulunamadı; uygulama kullanıcıya bilgi verdi.";
+        }
         final double lat = loc.getLatitude();
         final double lon = loc.getLongitude();
         new Thread(() -> {
@@ -2263,6 +2267,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private String runGroqFallback(final int gen) {
         String answer = null;
+        boolean weatherToolCalled = false;
         try {
             JSONArray messages = buildGroqMessages();
             for (int step = 0; step < 10; step++) {
@@ -2290,6 +2295,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                     JSONObject function = call.optJSONObject("function");
                     if (function == null) continue;
                     String name = function.optString("name");
+                    if ("get_weather".equals(name)) weatherToolCalled = true;
                     JSONObject args;
                     try {
                         args = new JSONObject(function.optString("arguments", "{}"));
@@ -2313,7 +2319,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         } catch (Exception e) {
             Log.w(TAG, "groq fallback loop error", e);
         }
-        return answer;
+        return weatherToolCalled ? "__JARVIS_WEATHER_HANDLED__" : answer;
     }
 
     private String runToolOnMain(final String name, final JSONObject args) {
@@ -2365,6 +2371,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             String finalText = null;
             lastHttpCode = -1;
             boolean geminiStartedTool = false;
+            boolean weatherToolCalled = false;
             try {
                 if (hasGemini) {
                     JSONArray contents = new JSONArray();
@@ -2417,6 +2424,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                         for (JSONObject call : calls) {
                             if (destroyed || gen != aiGeneration.get()) return;
                             final String name = call.optString("name");
+                            if ("get_weather".equals(name)) weatherToolCalled = true;
                             JSONObject args = call.optJSONObject("args");
                             if (args == null) args = new JSONObject();
                             runOnUiThread(() -> {
@@ -2451,11 +2459,14 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
 
             if (destroyed || gen != aiGeneration.get()) return;
+            final boolean weatherResponseAlreadyHandled = weatherToolCalled
+                    || "__JARVIS_WEATHER_HANDLED__".equals(finalText);
             final String r = cleanSpokenText(finalText);
             final int httpCode = lastHttpCode;
             runOnUiThread(() -> {
                 if (destroyed || gen != aiGeneration.get()) return;
                 setState(0);
+                if (weatherResponseAlreadyHandled) return;
                 if (r != null && !r.isEmpty()) {
                     history.add(new String[]{"assistant", r});
                     trimHistory();
