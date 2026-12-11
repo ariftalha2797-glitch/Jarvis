@@ -997,7 +997,8 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
         }
 
-        // Dinleme hatasında otomatik yeniden başlatma yapılmaz.    }
+        // Dinleme hatasında otomatik yeniden başlatma yapılmaz.
+    }
 
     private String pickBestResult(ArrayList<String> list) {
         if (list == null || list.isEmpty()) return "";
@@ -1028,7 +1029,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 setState(0);
                 if (subText != null) subText.setText("Ses anlaşılamadı efendim.");
             }
-            // Kullanıcı mikrofon düğmesine yeniden dokunabilir.        }
+            // Kullanıcı mikrofon düğmesine yeniden dokunabilir.
+        }
     }
 
     @Override
