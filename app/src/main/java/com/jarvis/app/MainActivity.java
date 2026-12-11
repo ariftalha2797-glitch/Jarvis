@@ -258,6 +258,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    private int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -282,7 +286,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         leftEmblem.setTextColor(C_RED);
         leftEmblem.setTextSize(26);
         leftEmblem.setGravity(Gravity.CENTER);
-        leftEmblem.setBackground(roundBg(0x22FF2B3D, C_RED, 22));
+        leftEmblem.setBackground(roundBg(withAlpha(C_RED, 0x22), C_RED, 22));
         header.addView(leftEmblem, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         TextView brand = new TextView(this);
@@ -335,7 +339,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         msgBox.setOrientation(LinearLayout.VERTICAL);
         msgBox.setGravity(Gravity.CENTER);
         msgBox.setPadding(dp(16), dp(14), dp(16), dp(14));
-        msgBox.setBackground(hudFrameBg(0x331F0408, C_RED, 14));
+        msgBox.setBackground(hudFrameBg(withAlpha(C_RED, 0x18), C_RED, 14));
         msgBox.setOnClickListener(v -> showTextCommandDialog());
 
         subText = new TextView(this);
@@ -364,7 +368,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         chatInput.setHint("Mesajınızı yazın efendim...");
         chatInput.setTextSize(14);
         chatInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-        chatInput.setBackground(hudFrameBg(0x331F0408, C_RED, 12));
+        chatInput.setBackground(hudFrameBg(withAlpha(C_RED, 0x18), C_RED, 12));
         chatEntry.addView(chatInput, new LinearLayout.LayoutParams(0, dp(48), 1f));
         Button sendChat = smallButton("GÖNDER");
         LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
@@ -394,7 +398,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         // Orta Buton: Parlayan Kırmızı Mikrofon Halkası
         LinearLayout micRing = new LinearLayout(this);
         micRing.setGravity(Gravity.CENTER);
-        micRing.setBackground(roundBg(0x22FF2B3D, C_RED, 50));
+        micRing.setBackground(roundBg(withAlpha(C_RED, 0x22), C_RED, 50));
         micRing.setPadding(dp(7), dp(7), dp(7), dp(7));
 
         micButton = new TextView(this);
@@ -402,7 +406,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         micButton.setTextSize(28);
         micButton.setGravity(Gravity.CENTER);
         micButton.setTextColor(Color.WHITE);
-        micButton.setBackground(roundBg(0x44FF2B3D, C_RED_SOFT, 42));
+        micButton.setBackground(roundBg(withAlpha(C_RED_SOFT, 0x44), C_RED_SOFT, 42));
         micButton.setElevation(dp(10));
         micButton.setOnClickListener(v -> {
             if (listening) stopListening();
@@ -632,9 +636,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         if (micButton != null) {
             if (s == 1) {
-                micButton.setBackground(roundBg(0xAAFF4657, 0xFFFFFFFF, 42));
+                micButton.setBackground(roundBg(withAlpha(C_RED, 0xAA), 0xFFFFFFFF, 42));
             } else {
-                micButton.setBackground(roundBg(0x44FF2B3D, C_RED_SOFT, 42));
+                micButton.setBackground(roundBg(withAlpha(C_RED_SOFT, 0x44), C_RED_SOFT, 42));
             }
         }
     }
@@ -2743,28 +2747,32 @@ public class MainActivity extends Activity implements RecognitionListener {
             double speed = (state == 1) ? 0.0022 : (state == 2 || state == 3) ? 0.0030 : 0.0009;
             double angleY = now * speed;
             double angleX = 0.28 * Math.sin(now * 0.0007);
+            float orbitAngle = (float) Math.toDegrees(angleY);
             float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(now / 220.0));
-            int primaryColor = (state == 1) ? 0xFFFF7A85 : C_RED;
+            int primaryColor = (state == 1) ? C_RED_SOFT : C_RED;
 
             // 1. Alt Hologram Projeksiyon Tabanı
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x33FF2B3D);
+            paint.setColor(withAlpha(C_RED, 0x33));
             paint.setShadowLayer(dp(22), 0, 0, C_RED);
             canvas.drawOval(cx - sphereR * 0.45f, baseCy - dp(10), cx + sphereR * 0.45f, baseCy + dp(10), paint);
             paint.clearShadowLayer();
 
             paint.setStyle(Paint.Style.STROKE);
+            canvas.save();
+            canvas.rotate(orbitAngle * 0.45f, cx, baseCy);
             for (int r = 1; r <= 4; r++) {
                 float rx = sphereR * (0.35f + r * 0.24f);
                 float ry = rx * 0.24f;
                 paint.setStrokeWidth(r == 1 ? dp(2.2f) : dp(1.1f));
-                paint.setColor(r == 1 ? 0xFFFF8A93 : (r == 2 ? C_RED : 0x66FF2B3D));
+                paint.setColor(r == 1 ? C_RED_SOFT : (r == 2 ? C_RED : withAlpha(C_RED, 0x66)));
                 canvas.drawOval(cx - rx, baseCy - ry, cx + rx, baseCy + ry, paint);
             }
+            canvas.restore();
 
             // Tabandan küreye yükselen ışık demeti çizgileri
             paint.setStrokeWidth(dp(0.8f));
-            paint.setColor(0x38FF4657);
+            paint.setColor(withAlpha(C_RED_SOFT, 0x38));
             for (int i = -5; i <= 5; i++) {
                 float bottomX = cx + i * (sphereR * 0.08f);
                 float topX = cx + i * (sphereR * 0.16f);
@@ -2773,13 +2781,16 @@ public class MainActivity extends Activity implements RecognitionListener {
 
             // 2. Sağ ve Sol Yan HUD Kavis Göstergeleri
             paint.setStrokeWidth(dp(2));
-            paint.setColor(0x88FF2B3D);
+            paint.setColor(withAlpha(C_RED, 0x88));
             float arcR = Math.min(w * 0.45f, h * 0.36f);
+            canvas.save();
+            canvas.rotate(orbitAngle * 0.7f, cx, sphereCy);
             canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, -35, 70, false, paint);
             canvas.drawArc(cx - arcR, sphereCy - arcR, cx + arcR, sphereCy + arcR, 145, 70, false, paint);
+            canvas.restore();
 
             // 3. Küre Etrafındaki Dönen Eğimli Yörünge Halkaları
-            float orbitAngle = (now * 0.012f) % 360f;
+            // Halkalar kürenin dönüş açısıyla senkronize döner.
 
             // İç halka saat yönünde döner.
             canvas.save();
@@ -2787,11 +2798,11 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.rotate(-16f + orbitAngle);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.8f));
-            paint.setColor(0xDDFF4657);
+            paint.setColor(withAlpha(C_RED_SOFT, 0xDD));
             canvas.drawOval(-sphereR * 1.48f, -sphereR * 0.42f,
                     sphereR * 1.48f, sphereR * 0.42f, paint);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xFFFFA0A8);
+            paint.setColor(C_RED_SOFT);
             paint.setShadowLayer(dp(8), 0, 0, C_RED);
             canvas.drawCircle(sphereR * 1.48f, 0, dp(3.2f), paint);
             paint.clearShadowLayer();
@@ -2803,7 +2814,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.rotate(24f - orbitAngle * 0.62f);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(1.0f));
-            paint.setColor(0x77FF8790);
+            paint.setColor(withAlpha(C_RED_SOFT, 0x77));
             canvas.drawOval(-sphereR * 1.62f, -sphereR * 0.48f,
                     sphereR * 1.62f, sphereR * 0.48f, paint);
             paint.setStyle(Paint.Style.FILL);
@@ -2855,7 +2866,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             paint.setStyle(Paint.Style.FILL);
             for (int i = 0; i < sphereNodes.length; i++) {
                 boolean front = projZ[i] > 0;
-                paint.setColor(front ? 0xFFFFD6DA : 0x66FF2B3D);
+                paint.setColor(front ? C_TEXT : withAlpha(C_RED, 0x66));
                 float dotR = front ? dp(2.6f) : dp(1.4f);
                 canvas.drawCircle(projX[i], projY[i], dotR, paint);
             }
