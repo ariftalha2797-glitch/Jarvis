@@ -2895,6 +2895,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         permissions.setOnClickListener(v -> showPermissionsSettings());
         layout.addView(permissions);
 
+        Button aiTest = smallButton("YAPAY ZEKÂ BAĞLANTI TESTİ");
+        aiTest.setOnClickListener(v -> showAiConnectionTest());
+        layout.addView(aiTest);
+
         Button security = smallButton("GÜVENLİK MERKEZİ");
         security.setOnClickListener(v -> showSecurityCenter());
         layout.addView(security);
@@ -2910,6 +2914,114 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .show();
     }
 
+
+    private void showAiConnectionTest() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(16), dp(20), dp(12));
+
+        TextView info = new TextView(this);
+        info.setText("Gemini ve Groq bağlantıları ayrı ayrı kontrol edilir. Bu test sohbet geçmişine ekleme yapmaz ve telefon komutu çalıştırmaz.");
+        info.setTextColor(C_MUTED);
+        info.setTextSize(13);
+        panel.addView(info);
+
+        TextView result = new TextView(this);
+        result.setText("Henüz test yapılmadı.");
+        result.setTextColor(C_TEXT);
+        result.setTextSize(14);
+        result.setPadding(0, dp(16), 0, dp(12));
+        panel.addView(result);
+
+        Button run = smallButton("TESTİ BAŞLAT");
+        panel.addView(run);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("YAPAY ZEKÂ BAĞLANTI TESTİ")
+                .setView(panel)
+                .setNegativeButton("KAPAT", null)
+                .create();
+
+        run.setOnClickListener(v -> {
+            run.setEnabled(false);
+            run.setText("TEST EDİLİYOR…");
+            result.setText("Gemini ve Groq bağlantıları kontrol ediliyor…");
+
+            new Thread(() -> {
+                StringBuilder report = new StringBuilder();
+                boolean hasGemini = BuildConfig.GEMINI_KEY != null
+                        && !BuildConfig.GEMINI_KEY.trim().isEmpty();
+                boolean hasGroq = BuildConfig.GROQ_KEY != null
+                        && !BuildConfig.GROQ_KEY.trim().isEmpty();
+
+                if (hasGemini) {
+                    try {
+                        JSONArray contents = new JSONArray().put(new JSONObject()
+                                .put("role", "user")
+                                .put("parts", new JSONArray().put(new JSONObject()
+                                        .put("text", "Sadece TEST_OK yaz."))));
+                        JSONObject response = callGemini(contents);
+                        int code = lastHttpCode;
+                        JSONArray candidates = response != null ? response.optJSONArray("candidates") : null;
+                        JSONObject first = candidates != null && candidates.length() > 0
+                                ? candidates.optJSONObject(0) : null;
+                        JSONObject content = first != null ? first.optJSONObject("content") : null;
+                        JSONArray parts = content != null ? content.optJSONArray("parts") : null;
+                        boolean ok = false;
+                        if (parts != null) {
+                            for (int i = 0; i < parts.length(); i++) {
+                                if (!parts.optJSONObject(i).optString("text", "").trim().isEmpty()) {
+                                    ok = true;
+                                    break;
+                                }
+                            }
+                        }
+                        report.append("Gemini: ").append(ok ? "BAŞARILI" : "BAŞARISIZ")
+                                .append(" (HTTP ").append(code).append(")\n");
+                    } catch (Exception e) {
+                        report.append("Gemini: TEST HATASI\n");
+                        Log.w(TAG, "Gemini bağlantı testi başarısız", e);
+                    }
+                } else {
+                    report.append("Gemini: ANAHTAR TANIMLI DEĞİL\n");
+                }
+
+                if (hasGroq) {
+                    try {
+                        JSONArray messages = new JSONArray()
+                                .put(new JSONObject().put("role", "system")
+                                        .put("content", "Yanıtın yalnızca TEST_OK olsun."))
+                                .put(new JSONObject().put("role", "user")
+                                        .put("content", "Bağlantı testi."));
+                        JSONObject response = callGroq(messages);
+                        int code = lastHttpCode;
+                        JSONArray choices = response != null ? response.optJSONArray("choices") : null;
+                        JSONObject message = choices != null && choices.length() > 0
+                                ? choices.optJSONObject(0).optJSONObject("message") : null;
+                        boolean ok = message != null
+                                && !message.optString("content", "").trim().isEmpty();
+                        report.append("Groq: ").append(ok ? "BAŞARILI" : "BAŞARISIZ")
+                                .append(" (HTTP ").append(code).append(")");
+                    } catch (Exception e) {
+                        report.append("Groq: TEST HATASI");
+                        Log.w(TAG, "Groq bağlantı testi başarısız", e);
+                    }
+                } else {
+                    report.append("Groq: ANAHTAR TANIMLI DEĞİL");
+                }
+
+                final String finalReport = report.toString();
+                runOnUiThread(() -> {
+                    if (destroyed) return;
+                    result.setText(finalReport);
+                    run.setEnabled(true);
+                    run.setText("YENİDEN TEST ET");
+                });
+            }).start();
+        });
+
+        dialog.show();
+    }
 
     private void showUltimateCenter() {
         final String[] items = {
