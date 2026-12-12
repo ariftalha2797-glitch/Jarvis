@@ -424,6 +424,12 @@ public class MainActivity extends Activity implements RecognitionListener {
         stopCard.setOnClickListener(v -> {
             aiGeneration.incrementAndGet();
             aiBusy = false;
+            if (taskQueueRunner != null) {
+                main.removeCallbacks(taskQueueRunner);
+                taskQueueRunner = null;
+            }
+            taskQueue.clear();
+            taskQueueIndex = 0;
             stopListening();
             speakingNow = false;
             abandonTtsAudioFocus();
