@@ -2875,6 +2875,32 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
+    private void showPrivacyInfo() {
+        String privacyText =
+                "JARVIS özelliklerinin çalışması için bazı veriler cihaz dışında işlenebilir. " +
+                "Bu bilgileri okuyup ilgili özellikleri kullanıp kullanmamaya karar verebilirsiniz.\n\n" +
+                "• Sesli komut: Android konuşma tanıma hizmeti kullanılır. Tanıma hizmetinin veri uygulamaları kendi sağlayıcısına bağlıdır.\n\n" +
+                "• Yapay zekâ sohbeti: Yazdığınız komutlar, yanıt üretmek için ayarlanan Gemini veya Groq hizmetine gönderilir.\n\n" +
+                "• Görsel analiz: Yalnızca kameradan fotoğraf çekip analiz istediğinizde görüntü Gemini hizmetine gönderilir.\n\n" +
+                "• Konum ve hava durumu: Konum özelliğini kullandığınızda konum bilgisi harita veya hava durumu hizmetine iletilebilir.\n\n" +
+                "• Rehber ve arama: Kişi arama komutunda rehber, yalnızca eşleşen kişiyi bulmak için cihazda okunur. Arama başlatma işlemi telefon uygulamasını kullanır.\n\n" +
+                "• Takvim ve bildirimler: İlgili izinleri verdiğinizde takvim etkinlikleri ve bildirim başlıkları, seçtiğiniz JARVIS özellikleri için okunabilir.\n\n" +
+                "• Sohbet geçmişi ve notlar: JARVIS içinde cihazınızdaki uygulama verilerinde saklanır. Uygulamayı kaldırmak bu verileri silebilir.\n\n" +
+                "İzinleri Android Ayarları'ndan istediğiniz zaman kapatabilirsiniz. Yapay zekâ sağlayıcılarına gönderilen içerikler bu sağlayıcıların kendi gizlilik koşullarına tabidir. JARVIS bağımsız bir antivirüs değildir.";
+        ScrollView scroll = new ScrollView(this);
+        TextView text = new TextView(this);
+        text.setText(privacyText);
+        text.setTextColor(C_TEXT);
+        text.setTextSize(13);
+        text.setPadding(dp(18), dp(14), dp(18), dp(14));
+        scroll.addView(text);
+        new AlertDialog.Builder(this)
+                .setTitle("GİZLİLİK VE VERİ BİLGİSİ")
+                .setView(scroll)
+                .setPositiveButton("ANLADIM", null)
+                .show();
+    }
+
     private void showSettings() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -2894,6 +2920,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         Button permissions = smallButton("İZİNLER");
         permissions.setOnClickListener(v -> showPermissionsSettings());
         layout.addView(permissions);
+
+        Button privacy = smallButton("GİZLİLİK VE VERİ BİLGİSİ");
+        privacy.setOnClickListener(v -> showPrivacyInfo());
+        layout.addView(privacy);
 
         Button aiTest = smallButton("YAPAY ZEKÂ BAĞLANTI TESTİ");
         aiTest.setOnClickListener(v -> showAiConnectionTest());
