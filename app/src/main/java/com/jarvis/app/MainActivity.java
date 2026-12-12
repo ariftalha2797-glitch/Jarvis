@@ -192,6 +192,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private final List<String> taskQueue = new ArrayList<>();
     private int taskQueueIndex = 0;
     private Runnable taskQueueRunner;
+    private boolean queueWaitingForDialog = false;
     private volatile boolean aiBusy = false;
 
     @Override
@@ -430,6 +431,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
             taskQueue.clear();
             taskQueueIndex = 0;
+            queueWaitingForDialog = false;
             stopListening();
             speakingNow = false;
             abandonTtsAudioFocus();
@@ -3157,7 +3159,8 @@ public class MainActivity extends Activity implements RecognitionListener {
             taskQueueRunner = () -> {
                 if (destroyed) return;
                 // Sonraki komut; AI yanıtı, sesli okuma veya izin/onay işlemi bitmeden gönderilmez.
-                if (aiBusy || speakingNow || pendingAction != null || pendingSensitive != null) {
+                if (aiBusy || speakingNow || pendingAction != null || pendingSensitive != null
+                        || queueWaitingForDialog) {
                     main.postDelayed(taskQueueRunner, 500L);
                     return;
                 }
@@ -3175,12 +3178,15 @@ public class MainActivity extends Activity implements RecognitionListener {
         String report = "Günaydın efendim. Bugün " + date + ", saat " + time + ". "
                 + batteryText() + " " + deviceStatusText()
                 + " Kayıtlı not sayınız: " + notes.size() + ".";
-        new AlertDialog.Builder(this)
+        queueWaitingForDialog = true;
+        AlertDialog briefingDialog = new AlertDialog.Builder(this)
                 .setTitle("JARVIS SABAH BİLGİLENDİRMESİ")
                 .setMessage(report)
                 .setPositiveButton("SESLİ OKU", (d, w) -> say(report))
                 .setNegativeButton("KAPAT", null)
-                .show();
+                .create();
+        briefingDialog.setOnDismissListener(dialog -> queueWaitingForDialog = false);
+        briefingDialog.show();
     }
 
     private void showJarvisMemory() {
