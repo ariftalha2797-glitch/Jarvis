@@ -1661,17 +1661,15 @@ public class MainActivity extends Activity implements RecognitionListener {
     /* ============================ arama ============================ */
 
     private boolean hasCallPermissions() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
-        return checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
     }
 
     private void callContact(final String name) {
         if (!hasCallPermissions()) {
             pendingAction = () -> callContact(name);
             requestPermissions(new String[]{
-                    Manifest.permission.READ_CONTACTS,
-                    Manifest.permission.CALL_PHONE}, REQ_CALL);
+                    Manifest.permission.READ_CONTACTS}, REQ_CALL);
             return;
         }
         String[] found = lookupContact(name);
@@ -1726,10 +1724,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     private boolean startCall(String number) {
         String clean = number.replaceAll("[^0-9+*#]", "");
         Uri uri = Uri.fromParts("tel", clean, null);
-        boolean canCall = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
-                || checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
         try {
-            Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, uri);
+            // Doğrudan arama izni istemek yerine kullanıcıya arama ekranını aç.
+            Intent i = new Intent(Intent.ACTION_DIAL, uri);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
             return true;
@@ -1739,7 +1736,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void placeCall(String label, String number) {
-        say(label + " aranıyor efendim.");
+        say(label + " için arama ekranını açıyorum efendim.");
         if (!startCall(number)) {
             say("Arama başlatılamadı efendim.");
         }
@@ -2768,8 +2765,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
         if (!hasCallPermissions()) {
             requestPermissions(new String[]{
-                    Manifest.permission.READ_CONTACTS,
-                    Manifest.permission.CALL_PHONE}, REQ_CALL);
+                    Manifest.permission.READ_CONTACTS}, REQ_CALL);
             return "Rehber ve telefon izni isteniyor; kullanıcı verdikten sonra komut tekrar söylenmeli.";
         }
         String[] found = lookupContact(name.replace("'", "").trim());
@@ -2784,8 +2780,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{
-                        Manifest.permission.READ_CONTACTS,
-                        Manifest.permission.CALL_PHONE}, REQ_CALL);
+                        Manifest.permission.READ_CONTACTS}, REQ_CALL);
                 return "Rehber izni isteniyor; verildikten sonra komut tekrar söylenmeli.";
             }
             String[] found = lookupContact(to.replace("'", "").trim());
@@ -3360,8 +3355,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 () -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION));
 
         addPermissionRow(layout, "Rehber ve arama", "Kişi bulma ve arama komutları için",
-                hasPermissions(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE),
-                () -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE}, REQ_CALL));
+                hasPermissions(Manifest.permission.READ_CONTACTS),
+                () -> requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CALL));
 
         addPermissionRow(layout, "Takvim", "Takvim etkinliklerini okuyabilmek için",
                 hasPermissions(Manifest.permission.READ_CALENDAR),
