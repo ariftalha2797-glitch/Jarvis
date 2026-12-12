@@ -188,6 +188,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     private final List<String[]> notes = new ArrayList<>();
     private Runnable pendingAction;
     private Runnable ttsFallbackRunnable;
+    private final List<String> taskQueue = new ArrayList<>();
+    private int taskQueueIndex = 0;
+    private Runnable taskQueueRunner;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -1149,6 +1152,11 @@ public class MainActivity extends Activity implements RecognitionListener {
         Log.d(TAG, "runCommand: raw=\"" + raw + "\" norm=\"" + t + "\"");
 
         if (runCustomRoutine(t)) return true;
+
+        if (has(t, "sabah bilgilendirmesi", "sabah brifingi", "gunluk brifing")) {
+            showMorningBriefing();
+            return true;
+        }
 
         if (isQuestionIntent(t) && !has(t, "saat kac", "hangi gun", "bugun ayin", "neredeyim", "neredeyiz", "neler yapabilirsin")) {
             return false;
@@ -2753,7 +2761,10 @@ public class MainActivity extends Activity implements RecognitionListener {
                 "NAVİGASYON",
                 "CANLI ÇEVİRİ",
                 "KAMERA / GÖRSEL İNCELEME",
-                "PİL VE DEPOLAMA"
+                "PİL VE DEPOLAMA",
+                "ÇOKLU GÖREV KUYRUĞU",
+                "SABAH BİLGİLENDİRMESİ",
+                "KOMUT OLUŞTURUCU"
         };
         new AlertDialog.Builder(this)
                 .setTitle("J.A.R.V.I.S. ULTIMATE")
@@ -2776,9 +2787,76 @@ public class MainActivity extends Activity implements RecognitionListener {
                         case 8: showTranslationDialog(); break;
                         case 9: takePhoto(); break;
                         case 10: showDeviceDiagnostics(); break;
+                        case 11: showTaskQueue(); break;
+                        case 12: showMorningBriefing(); break;
+                        case 13: showRoutineCreator(); break;
                         default: break;
                     }
                 })
+                .setNegativeButton("KAPAT", null)
+                .show();
+    }
+
+    private void showTaskQueue() {
+        EditText input = new EditText(this);
+        input.setHint("Her satıra bir komut yazın. Örnek:\nSaat kaç\nPil durumunu söyle\nYouTube'u aç");
+        input.setTextColor(C_TEXT);
+        input.setHintTextColor(C_MUTED);
+        input.setMinLines(4);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        new AlertDialog.Builder(this)
+                .setTitle("ÇOKLU GÖREV KUYRUĞU")
+                .setMessage("Komutlar sırayla gönderilir. Hassas işlemler yine ayrıca onay ister.")
+                .setView(input)
+                .setPositiveButton("KUYRUĞU BAŞLAT", (d, w) -> {
+                    String raw = input.getText() == null ? "" : input.getText().toString();
+                    String[] lines = raw.split("\\r?\\n");
+                    taskQueue.clear();
+                    for (String line : lines) {
+                        String command = line.trim();
+                        if (!command.isEmpty()) taskQueue.add(command);
+                    }
+                    taskQueueIndex = 0;
+                    if (taskQueue.isEmpty()) {
+                        say("Kuyrukta çalıştırılacak komut bulunmuyor efendim.");
+                        return;
+                    }
+                    runNextQueuedTask();
+                })
+                .setNegativeButton("İPTAL", null)
+                .show();
+    }
+
+    private void runNextQueuedTask() {
+        if (taskQueueIndex >= taskQueue.size()) {
+            taskQueue.clear();
+            taskQueueIndex = 0;
+            taskQueueRunner = null;
+            say("Görev kuyruğu tamamlandı efendim.");
+            return;
+        }
+        String command = taskQueue.get(taskQueueIndex++);
+        say("Sıradaki görev: " + command);
+        main.postDelayed(() -> {
+            if (destroyed) return;
+            submit(command);
+            taskQueueRunner = () -> runNextQueuedTask();
+            main.postDelayed(taskQueueRunner, 6000L);
+        }, 900L);
+    }
+
+    private void showMorningBriefing() {
+        String date = new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("tr", "TR"))
+                .format(new Date());
+        String time = new SimpleDateFormat("HH:mm", new Locale("tr", "TR"))
+                .format(new Date());
+        String report = "Günaydın efendim. Bugün " + date + ", saat " + time + ". "
+                + batteryText() + " " + deviceStatusText()
+                + " Kayıtlı not sayınız: " + notes.size() + ".";
+        new AlertDialog.Builder(this)
+                .setTitle("JARVIS SABAH BİLGİLENDİRMESİ")
+                .setMessage(report)
+                .setPositiveButton("SESLİ OKU", (d, w) -> say(report))
                 .setNegativeButton("KAPAT", null)
                 .show();
     }
