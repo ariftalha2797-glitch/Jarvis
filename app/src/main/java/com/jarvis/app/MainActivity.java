@@ -3176,7 +3176,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         String time = new SimpleDateFormat("HH:mm", new Locale("tr", "TR"))
                 .format(new Date());
         String report = "Günaydın efendim. Bugün " + date + ", saat " + time + ". "
-                + batteryText() + " " + deviceStatusText()
+                + deviceStatusText()
                 + " Kayıtlı not sayınız: " + notes.size() + ".";
         queueWaitingForDialog = true;
         AlertDialog briefingDialog = new AlertDialog.Builder(this)
