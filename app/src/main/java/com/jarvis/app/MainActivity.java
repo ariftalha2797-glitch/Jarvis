@@ -3380,10 +3380,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 isNotificationAccessEnabled(),
                 () -> openPermissionSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
 
-        addPermissionRow(layout, "Erişilebilirlik erişimi", "Ekrandaki öğelerle işlem yapabilmek için özel erişim",
-                isAccessibilityEnabled(),
-                () -> openPermissionSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-
         Button appSettings = smallButton("UYGULAMA İZİN AYARLARINI AÇ");
         appSettings.setOnClickListener(v -> {
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
@@ -3456,11 +3452,6 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private boolean isNotificationAccessEnabled() {
         String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        return enabled != null && enabled.contains(getPackageName());
-    }
-
-    private boolean isAccessibilityEnabled() {
-        String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         return enabled != null && enabled.contains(getPackageName());
     }
 
