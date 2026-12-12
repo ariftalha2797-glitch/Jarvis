@@ -1148,6 +1148,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         String t = norm(raw);
         Log.d(TAG, "runCommand: raw=\"" + raw + "\" norm=\"" + t + "\"");
 
+        if (runCustomRoutine(t)) return true;
+
         if (isQuestionIntent(t) && !has(t, "saat kac", "hangi gun", "bugun ayin", "neredeyim", "neredeyiz", "neler yapabilirsin")) {
             return false;
         }
@@ -2715,6 +2717,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         intro.setPadding(0, 0, 0, dp(12));
         layout.addView(intro);
 
+        Button ultimate = smallButton("J.A.R.V.I.S. ULTIMATE MERKEZ");
+        ultimate.setOnClickListener(v -> showUltimateCenter());
+        layout.addView(ultimate);
+
         Button permissions = smallButton("İZİNLER");
         permissions.setOnClickListener(v -> showPermissionsSettings());
         layout.addView(permissions);
@@ -2732,6 +2738,198 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .setView(layout)
                 .setNegativeButton("KAPAT", null)
                 .show();
+    }
+
+
+    private void showUltimateCenter() {
+        final String[] items = {
+                "JARVIS HAFIZASI",
+                "AKILLI RUTİNLER / ÖZEL KOMUTLAR",
+                "SİSTEM SAĞLIK MERKEZİ",
+                "BİLDİRİM AYARLARI",
+                "KOMUT GEÇMİŞİ",
+                "GÜVENLİK MERKEZİ",
+                "TAKVİM",
+                "NAVİGASYON",
+                "CANLI ÇEVİRİ",
+                "KAMERA / GÖRSEL İNCELEME",
+                "PİL VE DEPOLAMA"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("J.A.R.V.I.S. ULTIMATE")
+                .setItems(items, (dialog, which) -> {
+                    switch (which) {
+                        case 0: showJarvisMemory(); break;
+                        case 1: showRoutineCreator(); break;
+                        case 2: showDeviceDiagnostics(); break;
+                        case 3:
+                            try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
+                            catch (Exception e) { say("Bildirim ayarları açılamadı efendim."); }
+                            break;
+                        case 4: showCommandHistory(); break;
+                        case 5: showSecurityCenter(); break;
+                        case 6:
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI)); }
+                            catch (Exception e) { say("Takvim uygulaması bulunamadı efendim."); }
+                            break;
+                        case 7: findLocation(true); break;
+                        case 8: showTranslationDialog(); break;
+                        case 9: takePhoto(); break;
+                        case 10: showDeviceDiagnostics(); break;
+                        default: break;
+                    }
+                })
+                .setNegativeButton("KAPAT", null)
+                .show();
+    }
+
+    private void showJarvisMemory() {
+        Set<String> saved = new HashSet<>(prefs.getStringSet("jarvis_memory", new HashSet<>()));
+        StringBuilder text = new StringBuilder();
+        if (saved.isEmpty()) text.append("Henüz kaydedilmiş bir hafıza notu yok.");
+        else {
+            for (String item : saved) text.append("• ").append(item).append("\\n");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("JARVIS HAFIZASI")
+                .setMessage(text.toString())
+                .setPositiveButton("YENİ BİLGİ EKLE", (d, w) -> {
+                    EditText input = new EditText(this);
+                    input.setHint("Hatırlamamı istediğiniz bilgi...");
+                    input.setTextColor(C_TEXT);
+                    input.setHintTextColor(C_MUTED);
+                    new AlertDialog.Builder(this).setTitle("Hafızaya kaydet")
+                            .setView(input)
+                            .setPositiveButton("KAYDET", (d2, w2) -> {
+                                String value = input.getText() == null ? "" : input.getText().toString().trim();
+                                if (!value.isEmpty()) {
+                                    Set<String> next = new HashSet<>(prefs.getStringSet("jarvis_memory", new HashSet<>()));
+                                    next.add(value);
+                                    prefs.edit().putStringSet("jarvis_memory", next).apply();
+                                    say("Bilgiyi cihazınızdaki JARVIS hafızasına kaydettim efendim.");
+                                }
+                            })
+                            .setNegativeButton("İPTAL", null).show();
+                })
+                .setNeutralButton("HAFIZAYI TEMİZLE", (d, w) ->
+                        new AlertDialog.Builder(this).setTitle("Hafıza temizlensin mi?")
+                                .setMessage("Kaydedilmiş tüm hafıza notları silinecek.")
+                                .setPositiveButton("SİL", (d2, w2) -> {
+                                    prefs.edit().remove("jarvis_memory").apply();
+                                    say("Hafıza notlarını temizledim efendim.");
+                                })
+                                .setNegativeButton("VAZGEÇ", null).show())
+                .setNegativeButton("KAPAT", null)
+                .show();
+    }
+
+    private void showRoutineCreator() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(12), dp(18), dp(4));
+        EditText trigger = new EditText(this);
+        trigger.setSingleLine(true);
+        trigger.setHint("Tetikleyici: ör. ders modu");
+        trigger.setTextColor(C_TEXT);
+        trigger.setHintTextColor(C_MUTED);
+        EditText action = new EditText(this);
+        action.setSingleLine(true);
+        action.setHint("Yapılacak komut: ör. sesi kıs");
+        action.setTextColor(C_TEXT);
+        action.setHintTextColor(C_MUTED);
+        panel.addView(trigger);
+        panel.addView(action);
+        new AlertDialog.Builder(this).setTitle("YENİ AKILLI RUTİN")
+                .setMessage("Bir ifade söylediğinizde JARVIS'in çalıştıracağı komutu tanımlayın.")
+                .setView(panel)
+                .setPositiveButton("KAYDET", (d, w) -> {
+                    String key = trigger.getText() == null ? "" : trigger.getText().toString().trim();
+                    String value = action.getText() == null ? "" : action.getText().toString().trim();
+                    if (key.isEmpty() || value.isEmpty() || norm(key).equals(norm(value))) {
+                        say("Rutin için farklı bir tetikleyici ve geçerli bir komut girin efendim.");
+                        return;
+                    }
+                    try {
+                        JSONObject routines = new JSONObject(prefs.getString("jarvis_routines", "{}"));
+                        routines.put(norm(key), value);
+                        prefs.edit().putString("jarvis_routines", routines.toString()).apply();
+                        say("Akıllı rutini kaydettim efendim. " + key + " dediğinizde çalıştıracağım.");
+                    } catch (Exception e) {
+                        say("Rutin kaydedilemedi efendim.");
+                    }
+                })
+                .setNegativeButton("İPTAL", null).show();
+    }
+
+    private boolean runCustomRoutine(String normalizedCommand) {
+        try {
+            JSONObject routines = new JSONObject(prefs.getString("jarvis_routines", "{}"));
+            String action = routines.optString(normalizedCommand, "");
+            if (action.isEmpty()) return false;
+            say("Akıllı rutininizi çalıştırıyorum efendim.");
+            main.post(() -> submit(action));
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "routine read failed", e);
+            return false;
+        }
+    }
+
+    private void showDeviceDiagnostics() {
+        StringBuilder report = new StringBuilder(deviceStatusText());
+        try {
+            android.app.ActivityManager activityManager =
+                    (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+            if (activityManager != null) {
+                activityManager.getMemoryInfo(memory);
+                report.append("\\nRAM: kullanılabilir ")
+                        .append(android.text.format.Formatter.formatFileSize(this, memory.availMem))
+                        .append(", toplam ")
+                        .append(android.text.format.Formatter.formatFileSize(this, memory.totalMem))
+                        .append(".");
+            }
+        } catch (Exception e) {
+            report.append("\\nRAM bilgisi alınamadı.");
+        }
+        new AlertDialog.Builder(this).setTitle("SİSTEM SAĞLIK MERKEZİ")
+                .setMessage(report.toString())
+                .setPositiveButton("YENİLE", (d, w) -> showDeviceDiagnostics())
+                .setNegativeButton("KAPAT", null).show();
+    }
+
+    private void showCommandHistory() {
+        StringBuilder report = new StringBuilder();
+        int start = Math.max(0, history.size() - 20);
+        for (int i = start; i < history.size(); i++) {
+            String[] entry = history.get(i);
+            if (entry == null) continue;
+            for (String part : entry) {
+                if (part != null && !part.trim().isEmpty()) report.append(part.trim()).append("\\n");
+            }
+        }
+        if (report.length() == 0) report.append("Bu oturumda henüz komut geçmişi yok.");
+        new AlertDialog.Builder(this).setTitle("SON KOMUTLAR")
+                .setMessage(report.toString())
+                .setPositiveButton("KAPAT", null).show();
+    }
+
+    private void showTranslationDialog() {
+        EditText input = new EditText(this);
+        input.setHint("Çevrilecek metni yazın...");
+        input.setTextColor(C_TEXT);
+        input.setHintTextColor(C_MUTED);
+        new AlertDialog.Builder(this).setTitle("CANLI ÇEVİRİ")
+                .setMessage("Metni Google Çeviri'de açar. Çeviri için internet bağlantısı gerekir.")
+                .setView(input)
+                .setPositiveButton("ÇEVİR", (d, w) -> {
+                    String value = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (!value.isEmpty()) {
+                        openUrl("https://translate.google.com/?sl=auto&tl=en&text="
+                                + Uri.encode(value) + "&op=translate");
+                    }
+                })
+                .setNegativeButton("İPTAL", null).show();
     }
 
     private void showSecurityCenter() {
