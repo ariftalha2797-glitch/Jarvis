@@ -126,8 +126,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             + "Arama başlatma, mesaj gönderme, içerik silme, ödeme yapma, hesap değiştirme veya başka önemli sonuçları olan işlemlerden önce açık onay al. "
             + "SMS aracını yalnızca taslak hazırlamak için kullan; mesajı kendiliğinden gönderme. "
             + "Şifre, doğrulama kodu veya ödeme bilgisi isteme ya da girme. "
-            + "Ekranla ilgili işlemlerde önce read_screen kullan, sonra adım adım ilerle ve sonucu kontrol et. "
-            + "Bir işlem başarısız olursa bunu gizleme; nedenini açıkla ve alternatif öner. "
+                + "Bir işlem başarısız olursa bunu gizleme; nedenini açıkla ve alternatif öner. "
             + "Nöbet modu kapalıysa kendiliğinden arka planda izleme veya bildirim gönderme. "
             + "Nöbet modu açıksa yalnızca uygulamanın izin verilen pil, takvim ve hava durumu kontrollerini kullan. "
             + "Kendi bilincin veya gerçek duyguların olduğunu iddia etme; irade sahibi gibi davranman planlama, değerlendirme ve inisiyatif alma anlamındadır.";
@@ -1533,7 +1532,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (has(t, "yardim", "neler yapabilirsin", "komutlar")) {
-            say("Efendim; sorularınızı yanıtlayabilir, X, Google veya diğer uygulamaları açabilir, arama yapabilir, alarm kurabilir ve ekranı kontrol edebilirim.");
+            say("Efendim; sorularınızı yanıtlayabilir, uygulamaları açabilir, arama yapabilir ve alarm kurabilirim.");
             addBubble("Google aç yarın okullar tatil mi yaz · X'i aç · bugün neler oldu · annemi ara · yarın sabah 7'ye alarm kur", false);
             return true;
         }
@@ -2288,15 +2287,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 new JSONObject().put("goal", str("Hedef açıklaması")), "goal"));
         d.put(fn("get_goal", "Kullanıcının kayıtlı hedefini hatırlar.", null));
         d.put(fn("complete_goal", "Kullanıcının aktif hedefini tamamlandı olarak işaretler.", null));
-        d.put(fn("read_screen", "O an ekranda görünen yazıları okur. * ile başlayan satırlar tıklanabilir.", null));
-        d.put(fn("click_on_screen", "Ekranda verilen yazıya sahip öğeye dokunur. Önce read_screen ile görünen yazıyı öğren.",
-                new JSONObject().put("text", str("Öğenin ekrandaki yazısı")), "text"));
-        d.put(fn("type_text", "Ekranda seçili ya da ilk yazı alanına metin yazar.",
-                new JSONObject().put("text", str("Yazılacak metin")), "text"));
-        d.put(fn("scroll_screen", "Ekranı kaydırır.",
-                new JSONObject().put("direction", str("down veya up")), "direction"));
-        d.put(fn("press_key", "Sistem tuşuna basar.",
-                new JSONObject().put("key", str("back, home, recents, notifications veya enter")), "key"));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", d));
     }
 
@@ -2609,7 +2599,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                         contents.put(content);
 
                         JSONArray respParts = new JSONArray();
-                        boolean screenAction = false;
                         for (JSONObject call : calls) {
                             if (destroyed || gen != aiGeneration.get()) return;
                             final String name = call.optString("name");
@@ -2626,16 +2615,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                             respParts.put(new JSONObject().put("functionResponse", new JSONObject()
                                     .put("name", name)
                                     .put("response", new JSONObject().put("result", result))));
-                            if (name.equals("click_on_screen") || name.equals("type_text")
-                                    || name.equals("scroll_screen") || name.equals("press_key")
-                                    || name.equals("open_app")) {
-                                screenAction = true;
-                            }
                         }
                         contents.put(new JSONObject().put("role", "user").put("parts", respParts));
-                        if (screenAction) {
-                            try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
-                        }
                     }
                 } else if (hasGroq) {
                     finalText = runGroqFallback(gen);
@@ -2774,44 +2755,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if (!GoalMemory.hasGoal(this)) return "Tamamlanacak bir hedef bulunmuyor efendim.";
                 GoalMemory.completeGoal(this);
                 return "Hedefinizi tamamlandı olarak işaretledim efendim.";
-            }
-            case "read_screen": {
-                ScreenService s = ScreenService.instance;
-                if (s == null) return NO_ACCESS;
-                return s.readScreen();
-            }
-            case "click_on_screen": {
-                ScreenService s = ScreenService.instance;
-                if (s == null) return NO_ACCESS;
-                String txt = a.optString("text");
-                String nt = norm(txt);
-                if (SENSITIVE.matcher(nt).find()) {
-                    String ap = approvedSensitive == null ? null : norm(approvedSensitive);
-                    if (ap != null && (nt.contains(ap) || ap.contains(nt))) {
-                        approvedSensitive = null;
-                        pendingSensitive = null;
-                    } else {
-                        pendingSensitive = txt;
-                        return "DURDURULDU: Bu hassas bir işlem. Kullanıcıdan sözlü onay iste ve onay gelene kadar tekrar deneme.";
-                    }
-                }
-                return s.click(txt) ? "Tıklandı." : "Bu yazıya sahip tıklanabilir öğe bulunamadı.";
-            }
-            case "type_text": {
-                ScreenService s = ScreenService.instance;
-                if (s == null) return NO_ACCESS;
-                return s.type(a.optString("text"));
-            }
-            case "scroll_screen": {
-                ScreenService s = ScreenService.instance;
-                if (s == null) return NO_ACCESS;
-                boolean down = !"up".equalsIgnoreCase(a.optString("direction"));
-                return s.scroll(down) ? "Kaydırıldı." : "Kaydırılabilir alan bulunamadı.";
-            }
-            case "press_key": {
-                ScreenService s = ScreenService.instance;
-                if (s == null) return NO_ACCESS;
-                return s.press(a.optString("key"));
             }
             default:
                 return "Bilinmeyen araç: " + name;
@@ -3750,195 +3693,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
 
             if (isAttachedToWindow()) postInvalidateDelayed(50L);
-        }
-    }
-
-    /* ============================ ekran kontrol servisi (ic sinif) ============================ */
-
-    public static class ScreenService extends AccessibilityService {
-
-        public static ScreenService instance;
-
-        @Override
-        protected void onServiceConnected() {
-            super.onServiceConnected();
-            instance = this;
-        }
-
-        @Override
-        public void onAccessibilityEvent(AccessibilityEvent event) {
-        }
-
-        @Override
-        public void onInterrupt() {
-        }
-
-        @Override
-        public boolean onUnbind(Intent intent) {
-            instance = null;
-            return super.onUnbind(intent);
-        }
-
-        @Override
-        public void onDestroy() {
-            instance = null;
-            super.onDestroy();
-        }
-
-        public String readScreen() {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null) return "Ekran okunamadı.";
-            StringBuilder sb = new StringBuilder();
-            CharSequence pkg = root.getPackageName();
-            sb.append("Uygulama: ").append(pkg == null ? "?" : pkg).append("\n");
-            collect(root, sb, false, 0);
-            if (sb.length() < 30) sb.append("(okunabilir yazı yok)");
-            return sb.toString();
-        }
-
-        private void collect(AccessibilityNodeInfo node, StringBuilder sb, boolean parentClickable, int depth) {
-            if (node == null || sb.length() > 3500 || depth > 28) return;
-            if (!node.isVisibleToUser()) return;
-
-            CharSequence t = node.getText();
-            CharSequence d = node.getContentDescription();
-            boolean clickable = node.isClickable();
-            String label = (t != null && t.length() > 0) ? t.toString() : (d != null ? d.toString() : "");
-            if (node.isPassword()) label = "[şifre alanı]";
-            if (label.length() > 120) label = label.substring(0, 120);
-
-            if (!label.isEmpty()) {
-                sb.append((clickable || parentClickable) ? "* " : "- ").append(label.replace("\n", " "));
-                if (node.isEditable()) sb.append(" [yazı alanı]");
-                if (node.isFocused()) sb.append(" [odaklı]");
-                sb.append("\n");
-            } else if (node.isEditable()) {
-                sb.append("- [boş yazı alanı]").append(node.isFocused() ? " [odaklı]" : "").append("\n");
-            }
-
-            for (int i = 0; i < node.getChildCount(); i++) {
-                collect(node.getChild(i), sb, clickable || parentClickable, depth + 1);
-            }
-        }
-
-        public boolean click(String text) {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null || text == null || text.trim().isEmpty()) return false;
-            List<AccessibilityNodeInfo> list = root.findAccessibilityNodeInfosByText(text);
-            if (list != null) {
-                for (AccessibilityNodeInfo n : list) {
-                    if (n == null || !n.isVisibleToUser()) continue;
-                    AccessibilityNodeInfo c = n;
-                    while (c != null && !c.isClickable()) {
-                        c = c.getParent();
-                    }
-                    if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true;
-                    }
-                }
-            }
-            return clickFuzzy(root, norm(text), 0);
-        }
-
-        private boolean clickFuzzy(AccessibilityNodeInfo node, String targetNorm, int depth) {
-            if (node == null || depth > 28 || targetNorm.isEmpty()) return false;
-            if (node.isVisibleToUser()) {
-                CharSequence t = node.getText();
-                CharSequence d = node.getContentDescription();
-                String nt = t != null ? norm(t.toString()) : "";
-                String nd = d != null ? norm(d.toString()) : "";
-                if ((!nt.isEmpty() && (nt.contains(targetNorm) || targetNorm.contains(nt)))
-                        || (!nd.isEmpty() && (nd.contains(targetNorm) || targetNorm.contains(nd)))) {
-                    AccessibilityNodeInfo c = node;
-                    while (c != null && !c.isClickable()) {
-                        c = c.getParent();
-                    }
-                    if (c != null && c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true;
-                    }
-                }
-            }
-            for (int i = 0; i < node.getChildCount(); i++) {
-                if (clickFuzzy(node.getChild(i), targetNorm, depth + 1)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        public String type(String text) {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null) return "Ekran okunamadı.";
-            AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (f == null || !f.isEditable()) f = findEditable(root, 0);
-            if (f == null) return "Yazı alanı bulunamadı.";
-            if (f.isPassword()) return "Şifre alanına yazmayı reddettim.";
-            f.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-            Bundle args = new Bundle();
-            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
-            return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? "Yazıldı." : "Yazılamadı.";
-        }
-
-        private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node, int depth) {
-            if (node == null || depth > 28) return null;
-            if (node.isEditable() && node.isVisibleToUser()) return node;
-            for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo r = findEditable(node.getChild(i), depth + 1);
-                if (r != null) return r;
-            }
-            return null;
-        }
-
-        private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node, int depth) {
-            if (node == null || depth > 28) return null;
-            if (node.isScrollable() && node.isVisibleToUser()) return node;
-            for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo r = findScrollable(node.getChild(i), depth + 1);
-                if (r != null) return r;
-            }
-            return null;
-        }
-
-        public boolean scroll(boolean down) {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            AccessibilityNodeInfo s = findScrollable(root, 0);
-            if (s == null) return false;
-            return s.performAction(down
-                    ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
-        }
-
-        public String press(String key) {
-            String k = key == null ? "" : key.toLowerCase(Locale.US).trim();
-            boolean ok;
-            switch (k) {
-                case "back":
-                    ok = performGlobalAction(GLOBAL_ACTION_BACK);
-                    break;
-                case "home":
-                    ok = performGlobalAction(GLOBAL_ACTION_HOME);
-                    break;
-                case "recents":
-                    ok = performGlobalAction(GLOBAL_ACTION_RECENTS);
-                    break;
-                case "notifications":
-                    ok = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-                    break;
-                case "enter": {
-                    ok = false;
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        AccessibilityNodeInfo root = getRootInActiveWindow();
-                        AccessibilityNodeInfo f = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-                        if (f != null) {
-                            ok = f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-                        }
-                    }
-                    break;
-                }
-                default:
-                    return "Bilinmeyen tuş.";
-            }
-            return ok ? "Tuşa basıldı." : "Tuşa basılamadı.";
         }
     }
 
