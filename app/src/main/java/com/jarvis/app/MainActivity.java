@@ -3194,7 +3194,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         StringBuilder text = new StringBuilder();
         if (saved.isEmpty()) text.append("Henüz kaydedilmiş bir hafıza notu yok.");
         else {
-            for (String item : saved) text.append("• ").append(item).append("\\n");
+            for (String item : saved) text.append("• ").append(item).append("\n");
         }
         new AlertDialog.Builder(this)
                 .setTitle("JARVIS HAFIZASI")
@@ -3289,14 +3289,14 @@ public class MainActivity extends Activity implements RecognitionListener {
             android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
             if (activityManager != null) {
                 activityManager.getMemoryInfo(memory);
-                report.append("\\nRAM: kullanılabilir ")
+                report.append("\nRAM: kullanılabilir ")
                         .append(android.text.format.Formatter.formatFileSize(this, memory.availMem))
                         .append(", toplam ")
                         .append(android.text.format.Formatter.formatFileSize(this, memory.totalMem))
                         .append(".");
             }
         } catch (Exception e) {
-            report.append("\\nRAM bilgisi alınamadı.");
+            report.append("\nRAM bilgisi alınamadı.");
         }
         new AlertDialog.Builder(this).setTitle("SİSTEM SAĞLIK MERKEZİ")
                 .setMessage(report.toString())
@@ -3311,7 +3311,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             String[] entry = history.get(i);
             if (entry == null) continue;
             for (String part : entry) {
-                if (part != null && !part.trim().isEmpty()) report.append(part.trim()).append("\\n");
+                if (part != null && !part.trim().isEmpty()) report.append(part.trim()).append("\n");
             }
         }
         if (report.length() == 0) report.append("Bu oturumda henüz komut geçmişi yok.");
@@ -3372,14 +3372,14 @@ public class MainActivity extends Activity implements RecognitionListener {
                             if (requested != null) for (String permission : requested) {
                                 if (Manifest.permission.RECORD_AUDIO.equals(permission) || Manifest.permission.CAMERA.equals(permission) || Manifest.permission.ACCESS_FINE_LOCATION.equals(permission) || Manifest.permission.ACCESS_COARSE_LOCATION.equals(permission) || Manifest.permission.READ_CONTACTS.equals(permission) || Manifest.permission.READ_SMS.equals(permission) || Manifest.permission.SEND_SMS.equals(permission)) { sensitive = true; break; }
                             }
-                            if (sensitive) { permissionAttention++; if (names.length() < 420) { CharSequence label = info.loadLabel(getPackageManager()); names.append("• ").append(label == null ? pkg : label.toString()).append("\\n"); } }
+                            if (sensitive) { permissionAttention++; if (names.length() < 420) { CharSequence label = info.loadLabel(getPackageManager()); names.append("• ").append(label == null ? pkg : label.toString()).append("\n"); } }
                         } catch (Exception ignored) { }
                     }
                 } catch (Exception e) { Log.e(TAG, "Security inventory failed", e); }
                 final int total = appCount; final int attention = permissionAttention; final String appNames = names.toString();
                 main.post(() -> {
                     running[0] = false; main.removeCallbacks(animation); pct[0] = 100; progress.setProgress(100); orb.setText("◉"); status.setText("KONTROL TAMAMLANDI  100%"); detail.setText("İncelenen başlatılabilir uygulama: " + total);
-                    String report = "Uygulama envanteri: " + total + "\\nİncelenmesi faydalı izinler isteyen uygulama: " + attention + "\\n\\nBu izinler tek başına zararlı yazılım kanıtı değildir. JARVIS uygulamaların dosyalarını veya kodlarını virüs imzalarına karşı taramaz." + (appNames.isEmpty() ? "" : "\\n\\nİzin isteği bulunan uygulamalardan bazıları:\\n" + appNames) + "\\nCihazın zararlı yazılım taraması için Google Play Protect kullanın.";
+                    String report = "Uygulama envanteri: " + total + "\nİncelenmesi faydalı izinler isteyen uygulama: " + attention + "\n\nBu izinler tek başına zararlı yazılım kanıtı değildir. JARVIS uygulamaların dosyalarını veya kodlarını virüs imzalarına karşı taramaz." + (appNames.isEmpty() ? "" : "\n\nİzin isteği bulunan uygulamalardan bazıları:\n" + appNames) + "\nCihazın zararlı yazılım taraması için Google Play Protect kullanın.";
                     result.setText(report); scan.setEnabled(true);
                 });
             }).start();
