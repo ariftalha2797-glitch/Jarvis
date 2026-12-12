@@ -2558,7 +2558,13 @@ public class MainActivity extends Activity implements RecognitionListener {
                         JSONObject content = (cands != null && cands.length() > 0)
                                 ? cands.getJSONObject(0).optJSONObject("content") : null;
                         JSONArray parts = content != null ? content.optJSONArray("parts") : null;
-                        if (parts == null) break;
+                        if (parts == null) {
+                            if (!geminiStartedTool && hasGroq) {
+                                Log.i(TAG, "Gemini kullanılabilir içerik döndürmedi; Groq yedek olarak deneniyor.");
+                                finalText = runGroqFallback(gen);
+                            }
+                            break;
+                        }
 
                         List<JSONObject> calls = new ArrayList<>();
                         StringBuilder txt = new StringBuilder();
@@ -2573,6 +2579,11 @@ public class MainActivity extends Activity implements RecognitionListener {
 
                         if (calls.isEmpty()) {
                             finalText = txt.toString();
+                            if ((finalText == null || finalText.trim().isEmpty())
+                                    && !geminiStartedTool && hasGroq) {
+                                Log.i(TAG, "Gemini boş yanıt döndürdü; Groq yedek olarak deneniyor.");
+                                finalText = runGroqFallback(gen);
+                            }
                             break;
                         }
 
