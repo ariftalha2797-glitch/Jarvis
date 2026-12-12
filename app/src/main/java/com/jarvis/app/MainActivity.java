@@ -120,7 +120,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             + "Bir sorun fark edersen çözüm öner. Bir hedef söylendiğinde gerekli adımları planla. "
             + "Eksik bilgi varsa yalnızca gerçekten gerekliyse soru sor. "
             + "Kullanıcının daha önce bu konuşmada verdiği bilgileri dikkate al. "
-            + "Gereksiz tekrar yapma ve kısa, anlaşılır konuş. "
+            + "Gereksiz tekrar yapma; normal sorulara önce 1-3 kısa cümleyle doğrudan cevap ver. "
             + "Bir işlem yapmadan önce ne yapacağını değerlendir; gereksiz araç kullanma. "
             + "Telefon araçlarını yalnızca kullanıcının isteğiyle ve amaca uygun şekilde kullan. "
             + "Arama başlatma, mesaj gönderme, içerik silme, ödeme yapma, hesap değiştirme veya başka önemli sonuçları olan işlemlerden önce açık onay al. "
@@ -2310,6 +2310,9 @@ public class MainActivity extends Activity implements RecognitionListener {
             body.put("systemInstruction", new JSONObject()
                     .put("parts", new JSONArray().put(new JSONObject().put("text", sys))));
             body.put("tools", buildTools());
+            body.put("generationConfig", new JSONObject()
+                    .put("maxOutputTokens", 384)
+                    .put("candidateCount", 1));
 
             c = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
             c.setRequestMethod("POST");
@@ -2393,7 +2396,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                     .put("tools", buildGroqTools())
                     .put("tool_choice", "auto")
                     .put("parallel_tool_calls", false)
-                    .put("temperature", 0.4);
+                    .put("temperature", 0.4)
+                    .put("max_tokens", 384);
 
             c = (HttpURLConnection) new URL("https://api.groq.com/openai/v1/chat/completions").openConnection();
             c.setRequestMethod("POST");
