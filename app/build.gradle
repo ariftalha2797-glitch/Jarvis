@@ -10,12 +10,12 @@ if (localPropsFile.exists()) {
     }
 }
 
-        buildConfigField 'String', 'GEMINI_KEY', '"' + escapedGeminiKey + '"'
+def rawGeminiKey = System.getenv('GEMINI_KEY') ?: localProps.getProperty('GEMINI_KEY') ?: ''
 def escapedGeminiKey = rawGeminiKey.trim()
         .replace('\\', '\\\\')
         .replace('"', '\\"')
 
-        buildConfigField 'String', 'GROQ_KEY', '"' + escapedGroqKey + '"'
+def rawGroqKey = System.getenv('GROQ_KEY') ?: localProps.getProperty('GROQ_KEY') ?: ''
 def escapedGroqKey = rawGroqKey.trim()
         .replace('\\', '\\\\')
         .replace('"', '\\"')
