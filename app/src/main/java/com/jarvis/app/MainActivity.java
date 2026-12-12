@@ -56,6 +56,7 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
+import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -110,7 +111,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private static final int C_CARD = 0xFF16070A;
 
     private static final String GEMINI_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
     
     private static final String SYSTEM_PROMPT =
             "Sen J.A.R.V.I.S.'sin: kibar, zeki, soğukkanlı ve inisiyatif sahibi bir Türkçe asistansın. "
@@ -618,15 +619,165 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void addImage(Bitmap bmp) {
         if (destroyed || bmp == null || bmp.isRecycled()) return;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(8), dp(4), dp(8), dp(4));
+
         ImageView preview = new ImageView(this);
         preview.setImageBitmap(bmp);
         preview.setAdjustViewBounds(true);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        panel.addView(preview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+
+        EditText question = new EditText(this);
+        question.setHint("Bu görüntü hakkında ne öğrenmek istersiniz?");
+        question.setTextColor(C_TEXT);
+        question.setHintTextColor(C_MUTED);
+        question.setSingleLine(false);
+        question.setMinLines(2);
+        panel.addView(question);
+
         new AlertDialog.Builder(this)
-                .setTitle("Kamera görüntüsü")
-                .setView(preview)
-                .setPositiveButton("KAPAT", null)
+                .setTitle("JARVIS GÖRSEL ANALİZ")
+                .setMessage("Görüntü, açıklama için Gemini yapay zekâsına gönderilir.")
+                .setView(panel)
+                .setPositiveButton("ANALİZ ET", (dialog, which) -> {
+                    String prompt = question.getText() == null ? "" : question.getText().toString().trim();
+                    if (prompt.isEmpty()) prompt = "Bu görüntüde neler görüyorsun? Nesneleri, ortamı ve önemli ayrıntıları Türkçe açıkla.";
+                    analyzeImage(bmp, prompt);
+                })
+                .setNegativeButton("KAPAT", null)
                 .show();
+    }
+
+    private void analyzeImage(Bitmap source, String question) {
+        if (source == null || source.isRecycled()) {
+            say("Analiz edilecek görüntü bulunamadı efendim.");
+            return;
+        }
+        final String apiKey = BuildConfig.GEMINI_KEY;
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            say("Görsel analiz için Gemini API anahtarı tanımlı değil efendim.");
+            return;
+        }
+
+        final Bitmap image;
+        try {
+            int maxSide = 1280;
+            float scale = Math.min(1f, maxSide / (float) Math.max(source.getWidth(), source.getHeight()));
+            if (scale < 1f) {
+                image = Bitmap.createScaledBitmap(source,
+                        Math.max(1, Math.round(source.getWidth() * scale)),
+                        Math.max(1, Math.round(source.getHeight() * scale)), true);
+            } else {
+                image = source;
+            }
+        } catch (Exception e) {
+            say("Görüntü hazırlanamadı efendim.");
+            return;
+        }
+
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("GÖRSEL ANALİZ")
+                .setMessage("JARVIS görüntüyü inceliyor efendim…")
+                .setCancelable(false)
+                .create();
+        progress.show();
+
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            String answer = null;
+            String error = null;
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                if (!image.compress(Bitmap.CompressFormat.JPEG, 78, bytes)) {
+                    throw new IllegalStateException("Görüntü JPEG biçimine dönüştürülemedi.");
+                }
+                String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+
+                JSONObject imagePart = new JSONObject()
+                        .put("inline_data", new JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", encoded));
+                JSONArray parts = new JSONArray()
+                        .put(new JSONObject().put("text",
+                                "Sen JARVIS adlı Türkçe görsel analiz asistanısın. "
+                                + "Fotoğrafta gerçekten görünenleri açıkla; emin olmadığın ayrıntıları kesinmiş gibi söyleme. "
+                                + "Kişilerin kimliğini tahmin etme. Kullanıcının sorusu: " + question))
+                        .put(imagePart);
+                JSONObject body = new JSONObject().put("contents",
+                        new JSONArray().put(new JSONObject()
+                                .put("role", "user").put("parts", parts)));
+
+                connection = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(60000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                connection.setRequestProperty("x-goog-api-key", apiKey);
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(payload);
+                    output.flush();
+                }
+
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                String response = readAll(stream);
+                if (code != 200) {
+                    error = "Görsel analiz servisi hata verdi (HTTP " + code + ").";
+                    Log.w(TAG, "image analysis " + code + ": " + response);
+                } else if (response != null) {
+                    JSONObject json = new JSONObject(response);
+                    JSONArray candidates = json.optJSONArray("candidates");
+                    if (candidates != null && candidates.length() > 0) {
+                        JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+                        JSONArray responseParts = content == null ? null : content.optJSONArray("parts");
+                        StringBuilder text = new StringBuilder();
+                        if (responseParts != null) {
+                            for (int i = 0; i < responseParts.length(); i++) {
+                                String partText = responseParts.getJSONObject(i).optString("text", "");
+                                if (!partText.isEmpty()) text.append(partText);
+                            }
+                        }
+                        answer = text.toString().trim();
+                    }
+                    if (answer == null || answer.isEmpty()) {
+                        error = "Yapay zekâ bu görüntü için açıklama oluşturamadı efendim.";
+                    }
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "image analysis failed", e);
+                error = "Görsel analiz sırasında bağlantı veya veri hatası oluştu efendim.";
+            } finally {
+                if (connection != null) {
+                    try { connection.disconnect(); } catch (Exception ignored) { }
+                }
+                if (image != source && !image.isRecycled()) image.recycle();
+            }
+
+            final String result = answer;
+            final String failure = error;
+            main.post(() -> {
+                if (destroyed) return;
+                try { progress.dismiss(); } catch (Exception ignored) { }
+                if (failure != null) {
+                    say(failure);
+                    new AlertDialog.Builder(this).setTitle("ANALİZ TAMAMLANAMADI")
+                            .setMessage(failure)
+                            .setPositiveButton("KAPAT", null).show();
+                    return;
+                }
+                addBubble(result, false);
+                say(result);
+                new AlertDialog.Builder(this).setTitle("JARVIS GÖRSEL ANALİZİ")
+                        .setMessage(result)
+                        .setPositiveButton("KAPAT", null).show();
+            });
+        }).start();
     }
 
     private void setState(int s) {
@@ -2760,7 +2911,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 "TAKVİM",
                 "NAVİGASYON",
                 "CANLI ÇEVİRİ",
-                "KAMERA / GÖRSEL İNCELEME",
+                "KAMERA / YAPAY ZEKÂ GÖRSEL ANALİZİ",
                 "PİL VE DEPOLAMA",
                 "ÇOKLU GÖREV KUYRUĞU",
                 "SABAH BİLGİLENDİRMESİ",
