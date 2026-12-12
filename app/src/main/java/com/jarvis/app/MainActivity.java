@@ -192,6 +192,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private final List<String> taskQueue = new ArrayList<>();
     private int taskQueueIndex = 0;
     private Runnable taskQueueRunner;
+    private volatile boolean aiBusy = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -2522,6 +2523,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         final int gen = aiGeneration.incrementAndGet();
+        aiBusy = true;
         history.add(new String[]{"user", text});
         trimHistory();
         saveChatHistory();
@@ -2637,6 +2639,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             final int httpCode = lastHttpCode;
             runOnUiThread(() -> {
                 if (destroyed || gen != aiGeneration.get()) return;
+                aiBusy = false;
                 setState(0);
                 if (weatherResponseAlreadyHandled) return;
                 if (r != null && !r.isEmpty()) {
@@ -3144,8 +3147,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         main.postDelayed(() -> {
             if (destroyed) return;
             submit(command);
-            taskQueueRunner = () -> runNextQueuedTask();
-            main.postDelayed(taskQueueRunner, 6000L);
+            taskQueueRunner = () -> {
+                if (destroyed) return;
+                // Sonraki komut; AI yanıtı, sesli okuma veya izin/onay işlemi bitmeden gönderilmez.
+                if (aiBusy || speakingNow || pendingAction != null || pendingSensitive != null) {
+                    main.postDelayed(taskQueueRunner, 500L);
+                    return;
+                }
+                runNextQueuedTask();
+            };
+            main.postDelayed(taskQueueRunner, 500L);
         }, 900L);
     }
 
