@@ -1,4 +1,3 @@
-
 name: Build
 
 on:
@@ -20,23 +19,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew || true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Build
+      - name: Install Android 16 SDK
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build debug APK and release bundle
         env:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
-        run: |
-          if [ -x "./gradlew" ]; then
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+        run: gradle assembleDebug bundleRelease --stacktrace
 
-      - name: Upload APK
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Jarvis-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Jarvis-Android-16-Builds
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
