@@ -674,7 +674,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         final Bitmap image;
         try {
-            int maxSide = 1280;
+            int maxSide = 1024;
             float scale = Math.min(1f, maxSide / (float) Math.max(source.getWidth(), source.getHeight()));
             if (scale < 1f) {
                 image = Bitmap.createScaledBitmap(source,
@@ -701,7 +701,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             String error = null;
             try {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                if (!image.compress(Bitmap.CompressFormat.JPEG, 78, bytes)) {
+                if (!image.compress(Bitmap.CompressFormat.JPEG, 68, bytes)) {
                     throw new IllegalStateException("Görüntü JPEG biçimine dönüştürülemedi.");
                 }
                 String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
@@ -713,17 +713,19 @@ public class MainActivity extends Activity implements RecognitionListener {
                 JSONArray parts = new JSONArray()
                         .put(new JSONObject().put("text",
                                 "Sen JARVIS adlı Türkçe görsel analiz asistanısın. "
-                                + "Fotoğrafta gerçekten görünenleri açıkla; emin olmadığın ayrıntıları kesinmiş gibi söyleme. "
+                                + "Fotoğrafta görünenleri kısa ve net açıkla; emin olmadığın ayrıntıları kesinmiş gibi söyleme. "
                                 + "Kişilerin kimliğini tahmin etme. Kullanıcının sorusu: " + question))
                         .put(imagePart);
                 JSONObject body = new JSONObject().put("contents",
                         new JSONArray().put(new JSONObject()
-                                .put("role", "user").put("parts", parts)));
+                                .put("role", "user").put("parts", parts)))
+                        .put("generationConfig", new JSONObject()
+                                .put("maxOutputTokens", 256));
 
                 connection = (HttpURLConnection) new URL(GEMINI_URL).openConnection();
                 connection.setRequestMethod("POST");
-                connection.setConnectTimeout(20000);
-                connection.setReadTimeout(60000);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(45000);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 connection.setRequestProperty("x-goog-api-key", apiKey);
