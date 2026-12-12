@@ -423,6 +423,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout stopCard = createHudActionCard("■", "DUR");
         stopCard.setOnClickListener(v -> {
             aiGeneration.incrementAndGet();
+            aiBusy = false;
             stopListening();
             speakingNow = false;
             abandonTtsAudioFocus();
