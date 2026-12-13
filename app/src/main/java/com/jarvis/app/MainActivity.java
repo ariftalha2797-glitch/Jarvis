@@ -720,16 +720,51 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // Android'in Türkçe TTS motorunda yapay hecelemeyi azaltmak için
-    // tüm temalarda doğal varsayılan perde ve konuşma hızı kullanılır.
-    // Gerçek karakter sesleri için cihazda ayrı Türkçe TTS sesleri gerekir.
+    // Temaya göre cihazda gerçekten bulunan Türkçe TTS seslerinden birini seç.
+    // Cihazda tek Türkçe ses varsa tüm karakterler aynı sesi kullanmak zorundadır.
     private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme) {
         if (engine == null) return;
         try {
+            List<Voice> turkishVoices = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                Set<Voice> allVoices = engine.getVoices();
+                if (allVoices != null) {
+                    for (Voice voice : allVoices) {
+                        if (voice != null && voice.getLocale() != null
+                                && "tr".equalsIgnoreCase(voice.getLocale().getLanguage())) {
+                            turkishVoices.add(voice);
+                        }
+                    }
+                }
+            }
+            java.util.Collections.sort(turkishVoices,
+                    (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+
+            // Çevrimdışı sesleri öncele; yeterli sayıda yoksa diğer Türkçe sesleri de kullan.
+            List<Voice> offlineVoices = new ArrayList<>();
+            for (Voice voice : turkishVoices) {
+                if (!voice.isNetworkConnectionRequired()) offlineVoices.add(voice);
+            }
+            List<Voice> usable = offlineVoices.size() >= 2 ? offlineVoices : turkishVoices;
+            if (usable.size() > 1) {
+                String[] themes = {"red", "blue", "purple", "green", "cyan",
+                        "orange", "gold", "pink", "white", "black"};
+                int themeIndex = 0;
+                for (int i = 0; i < themes.length; i++) {
+                    if (themes[i].equals(theme)) { themeIndex = i; break; }
+                }
+                engine.setVoice(usable.get(themeIndex % usable.size()));
+            }
+            // Aşırı düşük perde/hız Türkçe hecelemeyi belirginleştirebildiğinden
+            // doğal aralık korunur; karakter farkını mümkünse gerçek TTS sesi sağlar.
             engine.setPitch(1.0f);
-            engine.setSpeechRate(1.0f);
+            engine.setSpeechRate(1.05f);
         } catch (Exception e) {
-            Log.w(TAG, "Doğal konuşma profili uygulanamadı", e);
+            Log.w(TAG, "Karakter TTS profili uygulanamadı", e);
+            try {
+                engine.setPitch(1.0f);
+                engine.setSpeechRate(1.05f);
+            } catch (Exception ignored) { }
         }
     }
 
@@ -1062,7 +1097,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
                     r = tts.setLanguage(Locale.getDefault());
                 }
-                tts.setSpeechRate(1.0f);
+                tts.setSpeechRate(1.05f);
                 tts.setPitch(1.0f);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     String savedVoice = prefs.getString("tts_voice", "");
@@ -4485,7 +4520,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (status == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("tr", "TR"));
                 tts.setPitch(1.0f);
-                tts.setSpeechRate(1.0f);
+                tts.setSpeechRate(1.05f);
                 ttsReady = true;
                 speak("Nöbet modu etkin, efendim.");
             }
