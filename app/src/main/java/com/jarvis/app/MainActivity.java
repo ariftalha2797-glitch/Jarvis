@@ -302,7 +302,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         header.addView(leftEmblem, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         TextView brand = new TextView(this);
-        brand.setText("JARVIS");
+        brand.setText(getCharacterName());
         brand.setTextColor(C_RED_SOFT);
         brand.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         brand.setLetterSpacing(0.18f);
@@ -378,7 +378,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         msgBox.setOnClickListener(v -> showTextCommandDialog());
 
         subText = new TextView(this);
-        subText.setText("Efendim, emrinizdeyim.\nMikrofona dokunun ya da yazın.");
+        subText.setText(getCharacterGreeting());
         subText.setTextColor(C_TEXT);
         subText.setTextSize(15);
         subText.setLineSpacing(dp(4), 1.0f);
@@ -661,6 +661,28 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void scrollToBottom() {
         if (chatScroll != null) chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private String getCharacterName() {
+        String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+        switch (theme) {
+            case "blue": return "JARVIS";
+            case "red": return "ULTRON";
+            case "purple": return "ORACLE";
+            case "green": return "GAIA";
+            case "cyan": return "SONIC";
+            case "orange": return "FORGE";
+            case "gold": return "AEGIS";
+            case "pink": return "ECHO";
+            case "white": return "SENTINEL";
+            case "black": return "WRAITH";
+            default: return "ULTRON";
+        }
+    }
+
+    private String getCharacterGreeting() {
+        return "Merhaba efendim, ben " + getCharacterName()
+                + ". Emrinizdeyim.";
     }
 
     private void applyThemePalette(String theme) {
@@ -1067,6 +1089,9 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
                 ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED);
                 applyThemeVoiceProfile();
+                main.postDelayed(() -> {
+                    if (!destroyed && ttsReady) say(getCharacterGreeting());
+                }, 450L);
 
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
@@ -1487,7 +1512,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         if (t.matches("^(selam|merhaba|hey|gunaydin|iyi aksamlar|iyi geceler|alo)\\b.*") || t.equals("jarvis")) {
-            say("Efendim, hoş geldiniz. Emrinizdeyim.");
+            say(getCharacterGreeting());
             return true;
         }
         if (has(t, "sen kimsin", "adin ne", "kimsin", "kendini tanit")) {
