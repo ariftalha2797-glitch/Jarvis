@@ -3795,6 +3795,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             else if ("black".equals(theme)) { dark = 0xFF02040A; mid = 0xFF101827; light = 0xFF657A9B; }
 
             drawPowerAura(canvas, p, theme, elapsed, glow);
+            drawRoyalMantle(canvas, p, theme, elapsed, glow);
 
             canvas.save();
             canvas.scale(breathe, breathe);
@@ -3922,6 +3923,72 @@ public class MainActivity extends Activity implements RecognitionListener {
             canvas.drawText(power,0,dp(238),p);
             p.clearShadowLayer();
             p.setTypeface(Typeface.DEFAULT); p.setTextAlign(Paint.Align.LEFT);
+        }
+
+        // Asil android silueti: omuzlardan açılan hareketli pelerin ve katmanlı enerji işlemeleri.
+        private void drawRoyalMantle(Canvas canvas, Paint p, String theme, long elapsed, int glow) {
+            float wave = (float) Math.sin(elapsed / 520.0) * 5f;
+            int shadow = "black".equals(theme) ? 0xFF03050B : 0xFF080D18;
+            int metal = "gold".equals(theme) ? 0xFF493719 : 0xFF202C3C;
+
+            Path mantle = new Path();
+            mantle.moveTo(-48, -104);
+            mantle.cubicTo(-88, -90, -104, -30, -91, 34 + wave);
+            mantle.cubicTo(-86, 82, -112, 133, -126, 190);
+            mantle.cubicTo(-82, 174, -57, 157, -36, 133);
+            mantle.lineTo(0, 157);
+            mantle.lineTo(36, 133);
+            mantle.cubicTo(57, 157, 82, 174, 126, 190);
+            mantle.cubicTo(112, 133, 86, 82, 91, 34 - wave);
+            mantle.cubicTo(104, -30, 88, -90, 48, -104);
+            mantle.close();
+
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(shadow);
+            p.setShadowLayer(dp(12), 0, dp(4), withAlpha(glow, 0x66));
+            canvas.drawPath(mantle, p);
+            p.clearShadowLayer();
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2.2f));
+            p.setColor(withAlpha(glow, 0xCC));
+            canvas.drawPath(mantle, p);
+
+            // Pelerinin içindeki metalik omurga çizgileri.
+            p.setStrokeWidth(dp(1.1f));
+            p.setColor(withAlpha(0xFFB9C9DC, 0x88));
+            canvas.drawLine(-48, -72, -93, 148 + wave, p);
+            canvas.drawLine(48, -72, 93, 148 - wave, p);
+            canvas.drawLine(0, -82, 0, 145, p);
+
+            // Omuzlarda asil, üst üste binen zırh yakası.
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(metal);
+            Path collar = new Path();
+            collar.moveTo(-51, -109);
+            collar.lineTo(-24, -128);
+            collar.lineTo(0, -112);
+            collar.lineTo(24, -128);
+            collar.lineTo(51, -109);
+            collar.lineTo(34, -83);
+            collar.lineTo(0, -96);
+            collar.lineTo(-34, -83);
+            collar.close();
+            p.setShadowLayer(dp(7), 0, dp(2), withAlpha(glow, 0x77));
+            canvas.drawPath(collar, p);
+            p.clearShadowLayer();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1.8f));
+            p.setColor(glow);
+            canvas.drawPath(collar, p);
+
+            // Omuzlardan aşağı kayan hareketli ışık izleri.
+            float sweep = (elapsed % 1800L) / 1800f;
+            p.setStrokeWidth(dp(2.4f));
+            p.setColor(withAlpha(glow, 0xBB));
+            canvas.drawLine(-96, -48 + sweep * 105, -83, -35 + sweep * 105, p);
+            canvas.drawLine(96, -48 + sweep * 105, 83, -35 + sweep * 105, p);
+            p.setStyle(Paint.Style.FILL);
         }
 
         private String getPowerTitle(String theme) {
