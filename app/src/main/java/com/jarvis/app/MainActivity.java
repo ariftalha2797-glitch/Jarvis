@@ -85,6 +85,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import javax.microedition.khronos.opengles.GL10;
+import javax.microedition.khronos.egl.EGLConfig;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -226,6 +231,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        if (reactor != null) reactor.onResume();
         JarvisService.setActivityVisible(true);
         // Uyandırma sözcüğü özelliği kaldırıldı; mikrofon yalnızca kullanıcı başlatınca açılır.
     }
@@ -234,6 +240,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onStop() {
         super.onStop();
         activityResumed = false;
+        if (reactor != null) reactor.onPause();
         stopListening();
         JarvisService.setActivityVisible(false);
         abandonTtsAudioFocus();
@@ -3705,396 +3712,260 @@ public class MainActivity extends Activity implements RecognitionListener {
                     wakeOn = false;
 
                     boolean newProactive = proactive.isChecked();
-                    if (newProactive != proactiveOn) setProactive(newProactive);
-                    syncJarvisService();
+                    if (newProactive != proactiveOn) setProactive(newProactive)    /**
+     * Gerçek OpenGL ES 1.x sahnesi. Karakter perspektifli 3B geometriyle çizilir;
+     * parçalar derinlik tamponu, yüzey normalleri ve ışıklandırma kullanır.
+     */
+    private class ReactorView extends GLSurfaceView implements GLSurfaceView.Renderer {
+        private volatile int state = 0;
+        private volatile String activeTheme = "red";
+        private volatile long startedAt = System.currentTimeMillis();
+        private float rotation = 0f;
+        private FloatBuffer vertexBuffer;
+        private FloatBuffer normalBuffer;
+        private final float[] cubeVertices = {
+            // Ön
+            -1,-1,1, 1,-1,1, 1,1,1,  -1,-1,1, 1,1,1, -1,1,1,
+            // Arka
+            1,-1,-1, -1,-1,-1, -1,1,-1,  1,-1,-1, -1,1,-1, 1,1,-1,
+            // Sol
+            -1,-1,-1, -1,-1,1, -1,1,1,  -1,-1,-1, -1,1,1, -1,1,-1,
+            // Sağ
+            1,-1,1, 1,-1,-1, 1,1,-1,  1,-1,1, 1,1,-1, 1,1,1,
+            // Üst
+            -1,1,1, 1,1,1, 1,1,-1,  -1,1,1, 1,1,-1, -1,1,-1,
+            // Alt
+            -1,-1,-1, 1,-1,-1, 1,-1,1,  -1,-1,-1, 1,-1,1, -1,-1,1
+        };
+        private final float[] cubeNormals = {
+            0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1,
+            0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1,
+            -1,0,0, -1,0,0, -1,0,0, -1,0,0, -1,0,0, -1,0,0,
+            1,0,0, 1,0,0, 1,0,0, 1,0,0, 1,0,0, 1,0,0,
+            0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,1,0,
+            0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0
+        };
+        private final float[] mat = new float[4];
+        private int glow = 0xFFFF3448;
+        private float pulse = 0f;
 
-                    stopListening();
-                })
-                .setNegativeButton("KAPAT", null)
-                .show();
-    }
-
-    private class ReactorView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int state = 0;
-        private final long animationStartMs = System.currentTimeMillis();
-        private final float[][] sphereNodes = new float[42][3];
-
-        public ReactorView(Activity context) {
+        ReactorView(Activity context) {
             super(context);
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-            double goldenAngle = Math.PI * (3.0 - Math.sqrt(5.0));
-            for (int i = 0; i < sphereNodes.length; i++) {
-                double y = 1.0 - (i / (double) (sphereNodes.length - 1)) * 2.0;
-                double radius = Math.sqrt(1.0 - y * y);
-                double theta = goldenAngle * i;
-                sphereNodes[i][0] = (float) (Math.cos(theta) * radius);
-                sphereNodes[i][1] = (float) y;
-                sphereNodes[i][2] = (float) (Math.sin(theta) * radius);
-            }
+            setEGLContextClientVersion(1);
+            setRenderer(this);
+            setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+            setPreserveEGLContextOnPause(true);
         }
 
         public void setState(int value) {
             state = value;
-            invalidate();
         }
 
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float w = getWidth();
-            float h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            long elapsed = System.currentTimeMillis() - animationStartMs;
-            float pulse = (float)(1.0 + (state == 1 ? 0.035 : 0.018) * Math.sin(elapsed / 260.0));
-            float unit = Math.min(w / 330f, h / 520f);
-            canvas.save();
-            canvas.translate(w / 2f, h * 0.49f);
-            canvas.scale(unit * pulse, unit * pulse);
-            drawAndroidCharacter(canvas, elapsed);
-            canvas.restore();
-
-            // Karakterin altındaki sabit hologram platformu
-            Paint p = paint;
-            float baseY = h * 0.91f;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(withAlpha(C_RED, 0x25));
-            p.setShadowLayer(dp(18), 0, 0, C_RED);
-            canvas.drawOval(w * 0.22f, baseY - dp(7), w * 0.78f, baseY + dp(7), p);
-            p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(1.6f));
-            p.setColor(C_RED_SOFT);
-            canvas.drawOval(w * 0.18f, baseY - dp(11), w * 0.82f, baseY + dp(11), p);
-            p.setStrokeWidth(dp(0.8f));
-            p.setColor(withAlpha(C_RED, 0x99));
-            canvas.drawOval(w * 0.25f, baseY - dp(17), w * 0.75f, baseY + dp(17), p);
-            p.setStyle(Paint.Style.FILL);
-            if (isAttachedToWindow()) postInvalidateDelayed(45L);
+        @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+            gl.glClearColor(0.012f, 0.008f, 0.018f, 1f);
+            gl.glEnable(GL10.GL_DEPTH_TEST);
+            gl.glDepthFunc(GL10.GL_LEQUAL);
+            gl.glEnable(GL10.GL_CULL_FACE);
+            gl.glCullFace(GL10.GL_BACK);
+            gl.glEnable(GL10.GL_LIGHTING);
+            gl.glEnable(GL10.GL_LIGHT0);
+            gl.glEnable(GL10.GL_COLOR_MATERIAL);
+            gl.glColorMaterial(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE);
+            gl.glShadeModel(GL10.GL_SMOOTH);
+            gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
+            gl.glEnableClientState(GL10.GL_NORMAL_ARRAY);
+            ByteBuffer vb = ByteBuffer.allocateDirect(cubeVertices.length * 4).order(ByteOrder.nativeOrder());
+            vertexBuffer = vb.asFloatBuffer();
+            vertexBuffer.put(cubeVertices).position(0);
+            ByteBuffer nb = ByteBuffer.allocateDirect(cubeNormals.length * 4).order(ByteOrder.nativeOrder());
+            normalBuffer = nb.asFloatBuffer();
+            normalBuffer.put(cubeNormals).position(0);
+            float[] ambient = {0.30f,0.30f,0.34f,1f};
+            float[] diffuse = {0.95f,0.95f,1f,1f};
+            float[] position = {-3f,5f,7f,1f};
+            gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_AMBIENT, ambient, 0);
+            gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_DIFFUSE, diffuse, 0);
+            gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_POSITION, position, 0);
         }
 
-        private void drawAndroidCharacter(Canvas canvas, long elapsed) {
-            Paint p = paint;
+        @Override public void onSurfaceChanged(GL10 gl, int width, int height) {
+            int safeHeight = Math.max(1, height);
+            gl.glViewport(0, 0, width, safeHeight);
+            gl.glMatrixMode(GL10.GL_PROJECTION);
+            gl.glLoadIdentity();
+            GLU.gluPerspective(gl, 38f, (float) width / safeHeight, 1f, 80f);
+            gl.glMatrixMode(GL10.GL_MODELVIEW);
+        }
+
+        @Override public void onDrawFrame(GL10 gl) {
             String theme = prefs == null ? "red" : prefs.getString("theme", "red");
-            float bob = (float)Math.sin(elapsed / 620.0) * 2.4f;
-            float breathe = (float)(1.0 + 0.025 * Math.sin(elapsed / 430.0));
-            canvas.translate(0, bob);
-
-            int dark = 0xFF080D16;
-            int mid = 0xFF273548;
-            int light = 0xFF9FB4CC;
-            int glow = C_RED_SOFT;
-            if ("blue".equals(theme)) { mid = 0xFF173B60; light = 0xFF9BD2FF; }
-            else if ("green".equals(theme)) { mid = 0xFF174A36; light = 0xFF9AF0BC; }
-            else if ("purple".equals(theme)) { mid = 0xFF382653; light = 0xFFD6B6FF; }
-            else if ("gold".equals(theme)) { mid = 0xFF51401C; light = 0xFFFFE39A; }
-            else if ("orange".equals(theme)) { mid = 0xFF593018; light = 0xFFFFC18A; }
-            else if ("pink".equals(theme)) { mid = 0xFF54263F; light = 0xFFFFB6D7; }
-            else if ("cyan".equals(theme)) { mid = 0xFF17434B; light = 0xFF9BF7FF; }
-            else if ("white".equals(theme)) { mid = 0xFF3C4653; light = 0xFFF0F5FC; }
-            else if ("black".equals(theme)) { dark = 0xFF02040A; mid = 0xFF101827; light = 0xFF657A9B; }
-
-            drawPowerAura(canvas, p, theme, elapsed, glow);
-            drawRoyalMantle(canvas, p, theme, elapsed, glow);
-
-            canvas.save();
-            canvas.scale(breathe, breathe);
-
-            // Silüet: geniş omuzlu, dar bel ve mekanik eklemli tam boy android.
-            drawArmorPart(canvas, p, new float[]{
-                    -31, -111, -48, -100, -57, -66, -48, -31,
-                    -39, 17, -29, 76, -18, 91, 18, 91,
-                    29, 76, 39, 17, 48, -31, 57, -66,
-                    48, -100, 31, -111
-            }, dark, light, glow);
-
-            // Bacaklar: ayrı zırh segmentleri, diz mafsalları ve ağır botlar.
-            drawArmorPart(canvas, p, new float[]{-35,65,-7,69,-11,126,-17,174,-34,181,-42,169,-40,118}, dark, light, glow);
-            drawArmorPart(canvas, p, new float[]{7,69,35,65,40,118,42,169,34,181,17,174,11,126}, dark, light, glow);
-            armorPlate(canvas,p,-36,91,28,36,mid,light,glow);
-            armorPlate(canvas,p,8,91,28,36,mid,light,glow);
-            armorPlate(canvas,p,-31,137,26,31,mid,light,glow);
-            armorPlate(canvas,p,5,137,26,31,mid,light,glow);
-            drawArmorPart(canvas,p,new float[]{-37,171,-14,168,-8,190,-13,202,-49,202,-53,193},dark,light,glow);
-            drawArmorPart(canvas,p,new float[]{14,168,37,171,53,193,49,202,13,202,8,190},dark,light,glow);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f); p.setColor(glow);
-            canvas.drawLine(-32,184,-20,184,p); canvas.drawLine(20,184,32,184,p);
-            p.setStyle(Paint.Style.FILL);
-
-            // Omuzlar: üst üste binen geniş kompozit zırh plakaları.
-            drawArmorPart(canvas,p,new float[]{-48,-105,-82,-116,-101,-99,-95,-64,-73,-49,-49,-62},mid,light,glow);
-            drawArmorPart(canvas,p,new float[]{48,-105,82,-116,101,-99,95,-64,73,-49,49,-62},mid,light,glow);
-            armorPlate(canvas,p,-91,-99,27,22,dark,light,glow);
-            armorPlate(canvas,p,64,-99,27,22,dark,light,glow);
-
-            // Kollar ve ön kol zırhları.
-            drawArmorPart(canvas,p,new float[]{-78,-65,-53,-58,-57,-4,-68,38,-91,31,-99,-7},dark,light,glow);
-            drawArmorPart(canvas,p,new float[]{53,-58,78,-65,99,-7,91,31,68,38,57,-4},dark,light,glow);
-            armorPlate(canvas,p,-91,-29,27,43,mid,light,glow);
-            armorPlate(canvas,p,64,-29,27,43,mid,light,glow);
-            armorPlate(canvas,p,-91,27,23,20,dark,light,glow);
-            armorPlate(canvas,p,68,27,23,20,dark,light,glow);
-            p.setColor(glow); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f);
-            canvas.drawCircle(-79,54,9,p); canvas.drawCircle(79,54,9,p);
-            p.setStyle(Paint.Style.FILL);
-
-            // Göğüs: çok katmanlı göğüs plakası ve omurga kanalları.
-            drawArmorPart(canvas,p,new float[]{-48,-108,48,-108,58,-67,46,7,30,55,-30,55,-46,7,-58,-67},mid,light,glow);
-            drawArmorPart(canvas,p,new float[]{-36,-94,36,-94,43,-58,29,-13,0,5,-29,-13,-43,-58},dark,light,glow);
-            drawArmorPart(canvas,p,new float[]{-30,-48,30,-48,25,-7,0,10,-25,-7},mid,light,glow);
-            armorPlate(canvas,p,-26,15,52,24,dark,light,glow);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.4f); p.setColor(glow);
-            canvas.drawLine(-32,-83,-20,-73,p); canvas.drawLine(32,-83,20,-73,p);
-            canvas.drawLine(-24,31,24,31,p); canvas.drawLine(-17,40,17,40,p);
-            p.setStyle(Paint.Style.FILL);
-
-            // Güç çekirdeği: iç içe enerji halkaları.
-            p.setColor(withAlpha(glow,0x35)); p.setShadowLayer(dp(18),0,0,glow);
-            canvas.drawCircle(0,-32,22,p); p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3f); p.setColor(glow);
-            canvas.drawCircle(0,-32,15,p);
-            p.setStrokeWidth(1.2f); p.setColor(C_TEXT); canvas.drawCircle(0,-32,8,p);
-            p.setStyle(Paint.Style.FILL); p.setColor(glow); canvas.drawCircle(0,-32,4,p);
-
-            // Boyun halkası ve başlık.
-            armorPlate(canvas,p,-19,-135,38,29,dark,light,glow);
-            Path helmet = new Path();
-            helmet.moveTo(-39,-137); helmet.lineTo(-45,-164); helmet.lineTo(-35,-197);
-            helmet.lineTo(-18,-215); helmet.lineTo(18,-215); helmet.lineTo(35,-197);
-            helmet.lineTo(45,-164); helmet.lineTo(39,-137); helmet.lineTo(22,-123);
-            helmet.lineTo(-22,-123); helmet.close();
-            p.setColor(dark); p.setStyle(Paint.Style.FILL); p.setShadowLayer(dp(9),0,0,glow);
-            canvas.drawPath(helmet,p); p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.4f); p.setColor(light);
-            canvas.drawPath(helmet,p);
-
-            // Alın zırhı, yan kulak modülleri ve yüz vizörü.
-            drawArmorPart(canvas,p,new float[]{-28,-190,-15,-207,0,-199,15,-207,28,-190,20,-180,-20,-180},mid,light,glow);
-            armorPlate(canvas,p,-47,-173,9,28,mid,light,glow);
-            armorPlate(canvas,p,38,-173,9,28,mid,light,glow);
-            Path visor = new Path();
-            visor.moveTo(-30,-177); visor.lineTo(-19,-188); visor.lineTo(19,-188);
-            visor.lineTo(30,-177); visor.lineTo(21,-151); visor.lineTo(0,-145);
-            visor.lineTo(-21,-151); visor.close();
-            p.setStyle(Paint.Style.FILL); p.setColor(withAlpha(glow,0x65));
-            p.setShadowLayer(dp(13),0,0,glow); canvas.drawPath(visor,p); p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.8f); p.setColor(light); canvas.drawPath(visor,p);
-            p.setStyle(Paint.Style.FILL); p.setColor(C_TEXT);
-            canvas.drawRoundRect(-20,-170,-5,-166,2,2,p);
-            canvas.drawRoundRect(5,-170,20,-166,2,2,p);
-
-            // Her güç sınıfının kendine özgü kask çıkıntısı ve göğüs işareti.
-            if ("blue".equals(theme)) {
-                drawArmorPart(canvas,p,new float[]{-35,-187,-54,-208,-47,-171},mid,light,glow);
-                drawArmorPart(canvas,p,new float[]{35,-187,54,-208,47,-171},mid,light,glow);
-            } else if ("green".equals(theme)) {
-                drawArmorPart(canvas,p,new float[]{-44,-101,-62,-125,-47,-83},mid,light,glow);
-                drawArmorPart(canvas,p,new float[]{44,-101,62,-125,47,-83},mid,light,glow);
-            } else if ("purple".equals(theme)) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f); p.setColor(glow);
-                canvas.drawCircle(0,-32,27,p); canvas.drawCircle(0,-32,31,p);
-                p.setStyle(Paint.Style.FILL);
-            } else if ("gold".equals(theme)) {
-                drawArmorPart(canvas,p,new float[]{-25,-211,0,-235,25,-211},mid,light,glow);
-            } else if ("orange".equals(theme)) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3f); p.setColor(glow);
-                canvas.drawLine(-55,-75,-69,-54,p); canvas.drawLine(55,-75,69,-54,p);
-                p.setStyle(Paint.Style.FILL);
-            } else if ("pink".equals(theme)) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f); p.setColor(glow);
-                canvas.drawCircle(-79,54,13,p); canvas.drawCircle(79,54,13,p);
-                p.setStyle(Paint.Style.FILL);
-            } else if ("cyan".equals(theme)) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f); p.setColor(glow);
-                canvas.drawArc(-110,-135,110,85,205,130,false,p);
-                p.setStyle(Paint.Style.FILL);
-            } else if ("white".equals(theme)) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f); p.setColor(C_TEXT);
-                canvas.drawLine(-50,-110,-38,-91,p); canvas.drawLine(50,-110,38,-91,p);
-                p.setStyle(Paint.Style.FILL);
-            }
-            canvas.restore();
-
-            // Mod adı karakterin altında net şekilde görünür.
-            String power = getPowerTitle(theme);
-            p.setTypeface(Typeface.create(Typeface.SANS_SERIF,Typeface.BOLD));
-            p.setTextAlign(Paint.Align.CENTER); p.setTextSize(dp(11)); p.setColor(C_TEXT);
-            p.setShadowLayer(dp(7),0,0,glow);
-            canvas.drawText(power,0,dp(238),p);
-            p.clearShadowLayer();
-            p.setTypeface(Typeface.DEFAULT); p.setTextAlign(Paint.Align.LEFT);
+            activeTheme = theme;
+            glow = themeColor(theme);
+            long elapsed = System.currentTimeMillis() - startedAt;
+            pulse = (float)Math.sin(elapsed / (state == 1 ? 145.0 : 420.0));
+            gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
+            gl.glMatrixMode(GL10.GL_MODELVIEW);
+            gl.glLoadIdentity();
+            gl.glTranslatef(0f, -0.15f, -10.4f);
+            gl.glRotatef(7f, 1f, 0f, 0f);
+            drawPlatform(gl, elapsed);
+            gl.glPushMatrix();
+            gl.glTranslatef(0f, (float)Math.sin(elapsed / 680.0) * 0.045f, 0f);
+            gl.glRotatef(rotation, 0f, 1f, 0f);
+            rotation += state == 1 ? 0.42f : 0.20f;
+            drawHero(gl, elapsed);
+            gl.glPopMatrix();
         }
 
-        // Asil android silueti: omuzlardan açılan hareketli pelerin ve katmanlı enerji işlemeleri.
-        private void drawRoyalMantle(Canvas canvas, Paint p, String theme, long elapsed, int glow) {
-            float wave = (float) Math.sin(elapsed / 520.0) * 5f;
-            int shadow = "black".equals(theme) ? 0xFF03050B : 0xFF080D18;
-            int metal = "gold".equals(theme) ? 0xFF493719 : 0xFF202C3C;
-
-            Path mantle = new Path();
-            mantle.moveTo(-48, -104);
-            mantle.cubicTo(-88, -90, -104, -30, -91, 34 + wave);
-            mantle.cubicTo(-86, 82, -112, 133, -126, 190);
-            mantle.cubicTo(-82, 174, -57, 157, -36, 133);
-            mantle.lineTo(0, 157);
-            mantle.lineTo(36, 133);
-            mantle.cubicTo(57, 157, 82, 174, 126, 190);
-            mantle.cubicTo(112, 133, 86, 82, 91, 34 - wave);
-            mantle.cubicTo(104, -30, 88, -90, 48, -104);
-            mantle.close();
-
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(shadow);
-            p.setShadowLayer(dp(12), 0, dp(4), withAlpha(glow, 0x66));
-            canvas.drawPath(mantle, p);
-            p.clearShadowLayer();
-
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(2.2f));
-            p.setColor(withAlpha(glow, 0xCC));
-            canvas.drawPath(mantle, p);
-
-            // Pelerinin içindeki metalik omurga çizgileri.
-            p.setStrokeWidth(dp(1.1f));
-            p.setColor(withAlpha(0xFFB9C9DC, 0x88));
-            canvas.drawLine(-48, -72, -93, 148 + wave, p);
-            canvas.drawLine(48, -72, 93, 148 - wave, p);
-            canvas.drawLine(0, -82, 0, 145, p);
-
-            // Omuzlarda asil, üst üste binen zırh yakası.
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(metal);
-            Path collar = new Path();
-            collar.moveTo(-51, -109);
-            collar.lineTo(-24, -128);
-            collar.lineTo(0, -112);
-            collar.lineTo(24, -128);
-            collar.lineTo(51, -109);
-            collar.lineTo(34, -83);
-            collar.lineTo(0, -96);
-            collar.lineTo(-34, -83);
-            collar.close();
-            p.setShadowLayer(dp(7), 0, dp(2), withAlpha(glow, 0x77));
-            canvas.drawPath(collar, p);
-            p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(1.8f));
-            p.setColor(glow);
-            canvas.drawPath(collar, p);
-
-            // Omuzlardan aşağı kayan hareketli ışık izleri.
-            float sweep = (elapsed % 1800L) / 1800f;
-            p.setStrokeWidth(dp(2.4f));
-            p.setColor(withAlpha(glow, 0xBB));
-            canvas.drawLine(-96, -48 + sweep * 105, -83, -35 + sweep * 105, p);
-            canvas.drawLine(96, -48 + sweep * 105, 83, -35 + sweep * 105, p);
-            p.setStyle(Paint.Style.FILL);
+        private int themeColor(String theme) {
+            if ("blue".equals(theme)) return 0xFF55B8FF;
+            if ("purple".equals(theme)) return 0xFFB77BFF;
+            if ("green".equals(theme)) return 0xFF54E69A;
+            if ("cyan".equals(theme)) return 0xFF51F0F4;
+            if ("orange".equals(theme)) return 0xFFFF9A43;
+            if ("gold".equals(theme)) return 0xFFFFD36A;
+            if ("pink".equals(theme)) return 0xFFFF83C4;
+            if ("white".equals(theme)) return 0xFFEAF3FF;
+            if ("black".equals(theme)) return 0xFF7895C7;
+            return 0xFFFF3448;
         }
 
-        private String getPowerTitle(String theme) {
-            if ("blue".equals(theme)) return "ANALİZ  /  HASSASİYET";
-            if ("purple".equals(theme)) return "ZEKÂ  /  YARATICILIK";
-            if ("green".equals(theme)) return "DOĞA  /  YAŞAM TARAMASI";
-            if ("cyan".equals(theme)) return "HIZ  /  İLETİŞİM";
-            if ("orange".equals(theme)) return "ENERJİ  /  MÜHENDİSLİK";
-            if ("gold".equals(theme)) return "KOMUTA  /  LİDERLİK";
-            if ("pink".equals(theme)) return "EMPATİ  /  SOSYAL ZEKÂ";
-            if ("white".equals(theme)) return "GÜVENLİK  /  KORUMA";
-            if ("black".equals(theme)) return "GÖLGE  /  GİZLİLİK";
-            return "SAVAŞ  /  SAVUNMA";
+        private void setGlowColor(GL10 gl, int color, float alpha) {
+            gl.glDisable(GL10.GL_LIGHTING);
+            gl.glColor4f(((color >> 16) & 255) / 255f, ((color >> 8) & 255) / 255f,
+                    (color & 255) / 255f, alpha);
         }
 
-        private void drawPowerAura(Canvas canvas, Paint p, String theme, long elapsed, int glow) {
-            float phase = (float)(elapsed / 900.0);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(1.4f));
-            p.setColor(withAlpha(glow,0x85));
-            if ("blue".equals(theme)) {
-                canvas.drawCircle(0,0,dp(112)+(float)Math.sin(phase)*dp(5),p);
-                canvas.drawCircle(0,0,dp(126),p);
-                for(int i=0;i<4;i++) {
-                    float a=phase*35+i*90;
-                    canvas.save(); canvas.rotate(a);
-                    canvas.drawLine(-dp(130),0,-dp(118),0,p);
-                    canvas.drawLine(dp(118),0,dp(130),0,p); canvas.restore();
-                }
-            } else if ("purple".equals(theme)) {
-                for(int i=0;i<6;i++) {
-                    float a=phase*30+i*60;
-                    float x=(float)Math.cos(Math.toRadians(a))*dp(118);
-                    float y=(float)Math.sin(Math.toRadians(a))*dp(155);
-                    p.setStyle(Paint.Style.FILL); p.setColor(glow);
-                    canvas.drawCircle(x,y,dp(3),p); p.setStyle(Paint.Style.STROKE);
-                }
-            } else if ("green".equals(theme)) {
-                canvas.drawArc(-dp(125),-dp(190),dp(125),dp(190),phase*18,95,false,p);
-                canvas.drawArc(-dp(125),-dp(190),dp(125),dp(190),180+phase*18,95,false,p);
-            } else if ("cyan".equals(theme)) {
-                canvas.drawOval(-dp(130),-dp(80),dp(130),dp(80),p);
-                canvas.drawOval(-dp(145),-dp(100),dp(145),dp(100),p);
-            } else if ("orange".equals(theme)) {
-                for(int i=0;i<5;i++) {
-                    float y=-dp(145)+i*dp(65)+(float)Math.sin(phase+i)*dp(5);
-                    canvas.drawLine(-dp(120),y,-dp(100),y-dp(8),p);
-                    canvas.drawLine(dp(100),y+dp(8),dp(120),y,p);
-                }
-            } else if ("gold".equals(theme)) {
-                canvas.drawCircle(0,0,dp(124),p);
-                canvas.drawCircle(0,0,dp(137),p);
-                canvas.drawArc(-dp(150),-dp(190),dp(150),dp(190),phase*12,180,false,p);
-            } else if ("pink".equals(theme)) {
-                canvas.drawArc(-dp(125),-dp(170),dp(125),dp(170),phase*25,150,false,p);
-                canvas.drawArc(-dp(125),-dp(170),dp(125),dp(170),180+phase*25,150,false,p);
-            } else if ("white".equals(theme)) {
-                canvas.drawCircle(0,0,dp(120),p);
-                canvas.drawCircle(0,0,dp(132),p);
-            } else if ("black".equals(theme)) {
-                // Gölge modu: karakterin çevresinde kayan karanlık parçacıklar ve kesik enerji halkaları.
-                p.setStrokeWidth(dp(2.0f));
-                canvas.drawArc(-dp(145),-dp(195),dp(145),dp(195),phase*32,105,false,p);
-                canvas.drawArc(-dp(145),-dp(195),dp(145),dp(195),180-phase*24,75,false,p);
-                p.setStyle(Paint.Style.FILL);
-                for (int i=0;i<9;i++) {
-                    float a=(float)Math.toRadians(phase*42+i*40);
-                    float x=(float)Math.cos(a)*dp(112+i%3*12);
-                    float y=(float)Math.sin(a)*dp(145+i%2*14);
-                    p.setColor(withAlpha(glow, (int)(90+70*(0.5+0.5*Math.sin(phase+i)))));
-                    canvas.drawCircle(x,y,dp(2+i%3),p);
-                }
-                p.setStyle(Paint.Style.STROKE); p.setColor(glow);
+        private void setMetal(GL10 gl, float r, float g, float b) {
+            gl.glEnable(GL10.GL_LIGHTING);
+            gl.glColor4f(r,g,b,1f);
+        }
+
+        private void box(GL10 gl, float x, float y, float z,
+                         float sx, float sy, float sz, float r, float g, float b) {
+            gl.glPushMatrix();
+            gl.glTranslatef(x,y,z);
+            gl.glScalef(sx,sy,sz);
+            setMetal(gl,r,g,b);
+            vertexBuffer.position(0);
+            normalBuffer.position(0);
+            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, vertexBuffer);
+            gl.glNormalPointer(GL10.GL_FLOAT, 0, normalBuffer);
+            gl.glDrawArrays(GL10.GL_TRIANGLES,0,36);
+            gl.glPopMatrix();
+        }
+
+        private void glowBox(GL10 gl, float x,float y,float z,float sx,float sy,float sz,int color) {
+            gl.glPushMatrix();
+            gl.glTranslatef(x,y,z);
+            gl.glScalef(sx,sy,sz);
+            setGlowColor(gl,color,1f);
+            vertexBuffer.position(0);
+            gl.glVertexPointer(3,GL10.GL_FLOAT,0,vertexBuffer);
+            gl.glDrawArrays(GL10.GL_TRIANGLES,0,36);
+            gl.glPopMatrix();
+            gl.glEnable(GL10.GL_LIGHTING);
+        }
+
+        private void drawHero(GL10 gl, long elapsed) {
+            boolean shadow = "black".equals(activeTheme);
+            float bob = (float)Math.sin(elapsed / 530.0) * 0.025f;
+            float gold = "gold".equals(activeTheme) ? 0.62f : 0.34f;
+            float blue = "blue".equals(activeTheme) ? 0.48f : 0.28f;
+            float red = shadow ? 0.035f : 0.34f;
+            float core = 0.12f + Math.abs(pulse) * 0.10f;
+
+            // Uzun, pelerinli asil siluet: arka katman, omuz zırhı ve ağır botlar.
+            box(gl,0f,0.08f,-0.34f,0.58f,1.13f,0.12f,0.035f,0.045f,0.075f);
+            box(gl,-0.34f,0.20f,-0.42f,0.22f,0.82f,0.10f,0.045f,0.055f,0.09f);
+            box(gl,0.34f,0.20f,-0.42f,0.22f,0.82f,0.10f,0.045f,0.055f,0.09f);
+
+            // Bacaklar ve diz mafsalları.
+            box(gl,-0.23f,-0.83f,0.02f,0.19f,0.55f,0.23f,0.12f,0.16f,0.22f);
+            box(gl,0.23f,-0.83f,0.02f,0.19f,0.55f,0.23f,0.12f,0.16f,0.22f);
+            box(gl,-0.23f,-0.50f,0.18f,0.22f,0.17f,0.08f,0.35f,0.42f,0.50f);
+            box(gl,0.23f,-0.50f,0.18f,0.22f,0.17f,0.08f,0.35f,0.42f,0.50f);
+            box(gl,-0.24f,-1.22f,0.13f,0.24f,0.16f,0.39f,0.045f,0.055f,0.075f);
+            box(gl,0.24f,-1.22f,0.13f,0.24f,0.16f,0.39f,0.045f,0.055f,0.075f);
+
+            // Gövde ve zırh göğüs plakaları.
+            box(gl,0f,0.18f,0f,0.48f,0.64f,0.25f,red,0.075f,0.10f);
+            box(gl,0f,0.23f,0.235f,0.37f,0.49f,0.055f,0.48f,0.53f,0.61f);
+            box(gl,0f,-0.18f,0.29f,0.28f,0.12f,0.045f,0.12f,0.16f,0.22f);
+            box(gl,-0.19f,0.12f,0.30f,0.09f,0.24f,0.045f,gold,0.42f,0.20f);
+            box(gl,0.19f,0.12f,0.30f,0.09f,0.24f,0.045f,gold,0.42f,0.20f);
+
+            // Omuz plakaları: geniş ve keskin, katmanlı şövalye formu.
+            box(gl,-0.63f,0.53f,0f,0.39f,0.28f,0.30f,0.16f,0.20f,0.29f);
+            box(gl,0.63f,0.53f,0f,0.39f,0.28f,0.30f,0.16f,0.20f,0.29f);
+            box(gl,-0.68f,0.53f,0.17f,0.28f,0.11f,0.12f,0.38f,0.43f,0.52f);
+            box(gl,0.68f,0.53f,0.17f,0.28f,0.11f,0.12f,0.38f,0.43f,0.52f);
+
+            // Kollar: üst kol, dirsek ve ön kol zırhları.
+            box(gl,-0.68f,0.05f,0.02f,0.18f,0.38f,0.20f,0.12f,0.16f,0.23f);
+            box(gl,0.68f,0.05f,0.02f,0.18f,0.38f,0.20f,0.12f,0.16f,0.23f);
+            box(gl,-0.70f,-0.35f,0.10f,0.20f,0.38f,0.24f,0.19f,0.24f,0.32f);
+            box(gl,0.70f,-0.35f,0.10f,0.20f,0.38f,0.24f,0.19f,0.24f,0.32f);
+
+            // Boyun ve asil miğfer.
+            box(gl,0f,0.66f,0f,0.18f,0.16f,0.18f,0.08f,0.10f,0.14f);
+            box(gl,0f,0.94f,0f,0.31f,0.36f,0.27f,0.10f,0.14f,0.20f);
+            box(gl,0f,1.10f,0.02f,0.25f,0.12f,0.28f,0.22f,0.27f,0.36f);
+            box(gl,0f,0.90f,0.245f,0.23f,0.095f,0.035f,0.025f,0.035f,0.055f);
+            glowBox(gl,-0.105f,0.91f,0.286f,0.065f,0.018f,0.012f,glow);
+            glowBox(gl,0.105f,0.91f,0.286f,0.065f,0.018f,0.012f,glow);
+
+            // Taç çıkıntıları / tema işaretleri.
+            box(gl,-0.22f,1.18f,0f,0.07f,0.18f,0.08f,gold,0.40f,0.17f);
+            box(gl,0.22f,1.18f,0f,0.07f,0.18f,0.08f,gold,0.40f,0.17f);
+            if ("gold".equals(activeTheme)) box(gl,0f,1.30f,0f,0.08f,0.20f,0.08f,0.72f,0.55f,0.18f);
+
+            // Göğüs reaktörü ve omurga ışık kanalları.
+            glowBox(gl,0f,0.23f,0.31f,0.13f,0.13f,0.025f,glow);
+            glowBox(gl,0f,-0.02f,0.30f,0.018f,0.20f,0.018f,glow);
+            glowBox(gl,-0.30f,0.02f,0.29f,0.025f,0.17f,0.018f,glow);
+            glowBox(gl,0.30f,0.02f,0.29f,0.025f,0.17f,0.018f,glow);
+
+            // Gölge temasında siyah zırh ve arkada iki uzun gölge kanadı.
+            if (shadow) {
+                box(gl,-0.48f,0.02f,-0.25f,0.18f,0.92f,0.10f,0.008f,0.012f,0.025f);
+                box(gl,0.48f,0.02f,-0.25f,0.18f,0.92f,0.10f,0.008f,0.012f,0.025f);
+                glowBox(gl,0f,0.23f,0.34f,0.18f,0.18f,0.02f,glow);
             } else {
-                canvas.drawArc(-dp(128),-dp(185),dp(128),dp(185),phase*20,115,false,p);
-                canvas.drawArc(-dp(128),-dp(185),dp(128),dp(185),180+phase*20,115,false,p);
+                // Pelerin uçları; dönüşte hacim ve derinlik hissi verir.
+                box(gl,-0.48f,-0.15f,-0.28f,0.12f,0.82f,0.055f,0.035f,0.045f,0.075f);
+                box(gl,0.48f,-0.15f,-0.28f,0.12f,0.82f,0.055f,0.035f,0.045f,0.075f);
             }
-            p.setStyle(Paint.Style.FILL);
+            gl.glEnable(GL10.GL_LIGHTING);
         }
 
-        private void armorPlate(Canvas canvas, Paint p, float x, float y, float width,
-                                float height, int fill, int edge, int glow) {
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(fill);
-            p.setShadowLayer(dp(4), 0, 1, withAlpha(glow, 0x66));
-            canvas.drawRoundRect(x, y, x + width, y + height, 7, 7, p);
-            p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.6f);
-            p.setColor(edge);
-            canvas.drawRoundRect(x, y, x + width, y + height, 7, 7, p);
-            p.setStyle(Paint.Style.FILL);
+        private void drawPlatform(GL10 gl, long elapsed) {
+            float spin = (elapsed % 8000L) * 0.045f;
+            gl.glPushMatrix();
+            gl.glTranslatef(0f,-1.42f,0f);
+            gl.glRotatef(spin,0f,1f,0f);
+            setGlowColor(gl,glow,0.95f);
+            for (int ring=0; ring<3; ring++) {
+                float radius = 1.05f + ring*0.18f;
+                gl.glBegin(GL10.GL_LINE_LOOP);
+                for (int i=0;i<64;i++) {
+                    double a = Math.PI*2*i/64.0;
+                    gl.glVertex3f((float)Math.cos(a)*radius,0f,(float)Math.sin(a)*radius*0.43f);
+                }
+                gl.glEnd();
+            }
+            gl.glBegin(GL10.GL_LINES);
+            for (int i=0;i<24;i++) {
+                double a = Math.PI*2*i/24.0 + Math.toRadians(spin);
+                float r1=1.02f, r2=(i%3==0)?1.42f:1.25f;
+                gl.glVertex3f((float)Math.cos(a)*r1,0.002f,(float)Math.sin(a)*r1*0.43f);
+                gl.glVertex3f((float)Math.cos(a)*r2,0.002f,(float)Math.sin(a)*r2*0.43f);
+            }
+            gl.glEnd();
+            gl.glPopMatrix();
+            gl.glEnable(GL10.GL_LIGHTING);
         }
-
-        private void drawArmorPart(Canvas canvas, Paint p, float[] points, int fill,
-                                   int edge, int glow) {
-            Path path = new Path();
-            path.moveTo(points[0], points[1]);
-            for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
-            path.close();
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(fill);
-            p.setShadowLayer(dp(5), 0, 1, withAlpha(glow, 0x55));
-            canvas.drawPath(path, p);
-            p.clearShadowLayer();
-            p.setStyle(Paint.Style.STROKE);
+    }Paint.Style.STROKE);
             p.setStrokeWidth(1.8f);
             p.setColor(edge);
             canvas.drawPath(path, p);
