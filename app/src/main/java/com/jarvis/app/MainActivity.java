@@ -3939,6 +3939,15 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glEnable(GL10.GL_LIGHTING);
         }
 
+        private void drawLines(GL10 gl, float[] points, int mode, int count) {
+            ByteBuffer bytes = ByteBuffer.allocateDirect(points.length * 4).order(ByteOrder.nativeOrder());
+            FloatBuffer buffer = bytes.asFloatBuffer();
+            buffer.put(points).position(0);
+            gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
+            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, buffer);
+            gl.glDrawArrays(mode, 0, count);
+        }
+
         private void drawPlatform(GL10 gl, long elapsed) {
             float spin = (elapsed % 8000L) * 0.045f;
             gl.glPushMatrix();
@@ -3947,21 +3956,28 @@ public class MainActivity extends Activity implements RecognitionListener {
             setGlowColor(gl,glow,0.95f);
             for (int ring=0; ring<3; ring++) {
                 float radius = 1.05f + ring*0.18f;
-                gl.glBegin(GL10.GL_LINE_LOOP);
+                float[] ringPoints = new float[64 * 3];
                 for (int i=0;i<64;i++) {
                     double a = Math.PI*2*i/64.0;
-                    gl.glVertex3f((float)Math.cos(a)*radius,0f,(float)Math.sin(a)*radius*0.43f);
+                    ringPoints[i*3]=(float)Math.cos(a)*radius;
+                    ringPoints[i*3+1]=0f;
+                    ringPoints[i*3+2]=(float)Math.sin(a)*radius*0.43f;
                 }
-                gl.glEnd();
+                drawLines(gl, ringPoints, GL10.GL_LINE_LOOP, 64);
             }
-            gl.glBegin(GL10.GL_LINES);
+            float[] tickPoints = new float[24 * 2 * 3];
             for (int i=0;i<24;i++) {
                 double a = Math.PI*2*i/24.0 + Math.toRadians(spin);
                 float r1=1.02f, r2=(i%3==0)?1.42f:1.25f;
-                gl.glVertex3f((float)Math.cos(a)*r1,0.002f,(float)Math.sin(a)*r1*0.43f);
-                gl.glVertex3f((float)Math.cos(a)*r2,0.002f,(float)Math.sin(a)*r2*0.43f);
+                int k=i*6;
+                tickPoints[k]=(float)Math.cos(a)*r1;
+                tickPoints[k+1]=0.002f;
+                tickPoints[k+2]=(float)Math.sin(a)*r1*0.43f;
+                tickPoints[k+3]=(float)Math.cos(a)*r2;
+                tickPoints[k+4]=0.002f;
+                tickPoints[k+5]=(float)Math.sin(a)*r2*0.43f;
             }
-            gl.glEnd();
+            drawLines(gl, tickPoints, GL10.GL_LINES, 48);
             gl.glPopMatrix();
             gl.glEnable(GL10.GL_LIGHTING);
         }
