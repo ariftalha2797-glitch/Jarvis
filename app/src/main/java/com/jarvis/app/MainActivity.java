@@ -67,6 +67,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -266,7 +267,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF050102);
+        root.setBackgroundColor(C_BG);
         root.setPadding(dp(14), dp(16), dp(14), dp(14));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int top = insets.getSystemWindowInsetTop();
@@ -318,10 +319,33 @@ public class MainActivity extends Activity implements RecognitionListener {
         lineParams.bottomMargin = dp(4);
         root.addView(topLine, lineParams);
 
-        // 2. ORTA HOLOGRAM KÜRE VE PROJEKSİYON TABANI
+        // 2. JARVIS KARAKTER SAHNESİ VE CANLI KONTROL KARTLARI
+        FrameLayout stage = new FrameLayout(this);
+        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        stageParams.topMargin = dp(3);
+        stageParams.bottomMargin = dp(3);
+        root.addView(stage, stageParams);
+
         reactor = new ReactorView(this);
-        root.addView(reactor, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        stage.addView(reactor, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        FrameLayout.LayoutParams cardTopLeft = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.TOP | Gravity.LEFT);
+        cardTopLeft.topMargin = dp(34);
+        stage.addView(createDashboardCard("▦", "TAKVİM", "Etkinliklerini aç", () -> openDashboardApp("calendar")), cardTopLeft);
+
+        FrameLayout.LayoutParams cardTopRight = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.TOP | Gravity.RIGHT);
+        cardTopRight.topMargin = dp(62);
+        stage.addView(createDashboardCard("☼", "HAVA", "Hava durumunu sor", () -> submit("Hava durumunu söyle")), cardTopRight);
+
+        FrameLayout.LayoutParams cardBottomLeft = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.BOTTOM | Gravity.LEFT);
+        cardBottomLeft.bottomMargin = dp(36);
+        stage.addView(createDashboardCard("⌖", "HARİTA", "Haritaları aç", () -> openDashboardApp("maps")), cardBottomLeft);
+
+        FrameLayout.LayoutParams cardBottomRight = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.BOTTOM | Gravity.RIGHT);
+        cardBottomRight.bottomMargin = dp(36);
+        stage.addView(createDashboardCard("◈", "JARVIS", "Komut ver", this::showTextCommandDialog), cardBottomRight);
 
         // Sohbet geçmişi: kullanıcı ve JARVIS baloncukları.
         chatScroll = new ScrollView(this);
@@ -470,6 +494,61 @@ public class MainActivity extends Activity implements RecognitionListener {
                 })
                 .setNegativeButton("İPTAL", null)
                 .show();
+    }
+
+    private View createDashboardCard(String icon, String title, String subtitle, Runnable action) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(8), dp(6), dp(6), dp(6));
+        card.setBackground(hudFrameBg(withAlpha(C_CARD, 0xE8), C_RED, 11));
+        card.setElevation(dp(5));
+        card.setOnClickListener(v -> {
+            if (action != null) action.run();
+        });
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView symbol = new TextView(this);
+        symbol.setText(icon);
+        symbol.setTextColor(C_RED_SOFT);
+        symbol.setTextSize(17);
+        symbol.setGravity(Gravity.CENTER);
+        top.addView(symbol, new LinearLayout.LayoutParams(dp(23), dp(23)));
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(C_TEXT);
+        heading.setTextSize(10);
+        heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        heading.setPadding(dp(4), 0, 0, 0);
+        top.addView(heading);
+        card.addView(top);
+
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(C_MUTED);
+        detail.setTextSize(9);
+        detail.setMaxLines(2);
+        detail.setPadding(dp(2), dp(3), 0, 0);
+        card.addView(detail);
+        return card;
+    }
+
+    private void openDashboardApp(String app) {
+        try {
+            Intent intent;
+            if ("calendar".equals(app)) {
+                intent = new Intent(Intent.ACTION_MAIN);
+                intent.addCategory(Intent.CATEGORY_APP_CALENDAR);
+            } else {
+                intent = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "İlgili uygulama bulunamadı.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private LinearLayout createHudActionCard(String icon, String label) {
@@ -3650,153 +3729,152 @@ public class MainActivity extends Activity implements RecognitionListener {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
-            float cx = w / 2f;
-            float sphereCy = h * 0.42f;
-            float baseCy = h * 0.84f;
-            float sphereR = Math.min(w * 0.31f, h * 0.27f);
-
+            if (w <= 0 || h <= 0) return;
             long elapsed = System.currentTimeMillis() - animationStartMs;
-            double speed = (state == 1) ? 0.00135 : (state == 2 || state == 3) ? 0.0017 : 0.00075;
-            double angleY = elapsed * speed;
-            double angleX = 0.22 * Math.sin(elapsed * 0.00022);
-            float pulse = (float) (1.0 + (state == 1 ? 0.06 : 0.025) * Math.sin(elapsed / 220.0));
-            int primaryColor = (state == 1) ? C_RED_SOFT : C_RED;
-
-            // 1. Alt Hologram Projeksiyon Tabanı
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(C_RED, 0x33));
-            paint.setShadowLayer(dp(22), 0, 0, C_RED);
-            canvas.drawOval(cx - sphereR * 0.45f, baseCy - dp(10), cx + sphereR * 0.45f, baseCy + dp(10), paint);
-            paint.clearShadowLayer();
-
-            paint.setStyle(Paint.Style.STROKE);
-            // Alt tabandaki kırmızı halkalar sabittir; dönüş animasyonu uygulanmaz.
-            for (int r = 1; r <= 4; r++) {
-                float rx = sphereR * (0.35f + r * 0.24f);
-                float ry = rx * 0.24f;
-                paint.setStrokeWidth(r == 1 ? dp(2.2f) : dp(1.1f));
-                paint.setColor(r == 1 ? C_RED_SOFT : (r == 2 ? C_RED : withAlpha(C_RED, 0x66)));
-                canvas.drawOval(cx - rx, baseCy - ry, cx + rx, baseCy + ry, paint);
-            }
-
-            // Tabandan küreye yükselen ışık demeti çizgileri
-            paint.setStrokeWidth(dp(0.8f));
-            paint.setColor(withAlpha(C_RED_SOFT, 0x38));
-            for (int i = -5; i <= 5; i++) {
-                float bottomX = cx + i * (sphereR * 0.08f);
-                float topX = cx + i * (sphereR * 0.16f);
-                canvas.drawLine(bottomX, baseCy, topX, sphereCy + sphereR * 0.55f, paint);
-            }
-
-            // 2. Yanlardaki parantez biçimli kavisler kaldırıldı.
-
-            // 3. Güneş Sistemi tarzı sabit yörünge halkaları ve üzerlerinde yavaşça ilerleyen noktalar.
-            float orbitA = sphereR * 1.52f;
-            float orbitB = sphereR * 0.43f;
-            float orbitA2 = sphereR * 1.78f;
-            float orbitB2 = sphereR * 0.52f;
-            float orbitA3 = sphereR * 1.30f;
-            float orbitB3 = sphereR * 0.34f;
-
-            // Birinci yörünge
-            float a1 = (float) (elapsed * 0.018 * Math.PI / 180.0);
+            float pulse = (float)(1.0 + (state == 1 ? 0.035 : 0.018) * Math.sin(elapsed / 260.0));
+            float unit = Math.min(w / 330f, h / 520f);
             canvas.save();
-            canvas.translate(cx, sphereCy);
-            canvas.rotate(-18f);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.7f));
-            paint.setColor(withAlpha(C_RED_SOFT, 0xCC));
-            canvas.drawOval(-orbitA, -orbitB, orbitA, orbitB, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(C_RED_SOFT);
-            paint.setShadowLayer(dp(9), 0, 0, C_RED_SOFT);
-            canvas.drawCircle((float) (orbitA * Math.cos(a1)),
-                    (float) (orbitB * Math.sin(a1)), dp(4f), paint);
-            paint.clearShadowLayer();
+            canvas.translate(w / 2f, h * 0.49f);
+            canvas.scale(unit * pulse, unit * pulse);
+            drawAndroidCharacter(canvas, elapsed);
             canvas.restore();
 
-            // İkinci, daha geniş ve daha yavaş yörünge
-            float a2 = (float) (elapsed * 0.010 * Math.PI / 180.0);
-            canvas.save();
-            canvas.translate(cx, sphereCy);
-            canvas.rotate(27f);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.15f));
-            paint.setColor(withAlpha(C_RED_SOFT, 0x88));
-            canvas.drawOval(-orbitA2, -orbitB2, orbitA2, orbitB2, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(C_TEXT);
-            paint.setShadowLayer(dp(8), 0, 0, C_RED_SOFT);
-            canvas.drawCircle((float) (orbitA2 * Math.cos(a2)),
-                    (float) (orbitB2 * Math.sin(a2)), dp(3.2f), paint);
-            paint.clearShadowLayer();
-            canvas.restore();
+            // Karakterin altındaki sabit hologram platformu
+            Paint p = paint;
+            float baseY = h * 0.91f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(withAlpha(C_RED, 0x25));
+            p.setShadowLayer(dp(18), 0, 0, C_RED);
+            canvas.drawOval(w * 0.22f, baseY - dp(7), w * 0.78f, baseY + dp(7), p);
+            p.clearShadowLayer();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1.6f));
+            p.setColor(C_RED_SOFT);
+            canvas.drawOval(w * 0.18f, baseY - dp(11), w * 0.82f, baseY + dp(11), p);
+            p.setStrokeWidth(dp(0.8f));
+            p.setColor(withAlpha(C_RED, 0x99));
+            canvas.drawOval(w * 0.25f, baseY - dp(17), w * 0.75f, baseY + dp(17), p);
+            p.setStyle(Paint.Style.FILL);
+            if (isAttachedToWindow()) postInvalidateDelayed(45L);
+        }
 
-            // Üçüncü, iç yörünge ters yönde ve ağır hareket eder
-            float a3 = (float) (-elapsed * 0.014 * Math.PI / 180.0);
-            canvas.save();
-            canvas.translate(cx, sphereCy);
-            canvas.rotate(7f);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.0f));
-            paint.setColor(withAlpha(C_RED, 0x99));
-            canvas.drawOval(-orbitA3, -orbitB3, orbitA3, orbitB3, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(C_RED);
-            paint.setShadowLayer(dp(7), 0, 0, C_RED);
-            canvas.drawCircle((float) (orbitA3 * Math.cos(a3)),
-                    (float) (orbitB3 * Math.sin(a3)), dp(2.8f), paint);
-            paint.clearShadowLayer();
-            canvas.restore();
+        private void drawAndroidCharacter(Canvas canvas, long elapsed) {
+            Paint p = paint;
+            float bob = (float)Math.sin(elapsed / 520.0) * 3.2f;
+            canvas.translate(0, bob);
 
-            // 4. 3B Hologram Küre (Noktalar ve Bağlantı Ağı)
-            float[] projX = new float[sphereNodes.length];
-            float[] projY = new float[sphereNodes.length];
-            float[] projZ = new float[sphereNodes.length];
+            int dark = 0xFF101722;
+            int mid = 0xFF354253;
+            int light = 0xFF91A4B8;
+            int glow = C_RED_SOFT;
+            String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+            if ("blue".equals(theme)) { mid = 0xFF203C5C; light = 0xFF91C9FF; }
+            else if ("green".equals(theme)) { mid = 0xFF1C4937; light = 0xFF91E8B8; }
+            else if ("purple".equals(theme)) { mid = 0xFF3A2857; light = 0xFFD0B0FF; }
+            else if ("gold".equals(theme) || "orange".equals(theme)) { mid = 0xFF57402A; light = 0xFFFFD18A; }
+            else if ("pink".equals(theme)) { mid = 0xFF542C43; light = 0xFFFFB4D4; }
+            else if ("cyan".equals(theme)) { mid = 0xFF20505A; light = 0xFF9DF8FF; }
+            else if ("white".equals(theme)) { mid = 0xFF46505C; light = 0xFFE6EDF5; }
 
-            double cosY = Math.cos(angleY), sinY = Math.sin(angleY);
-            double cosX = Math.cos(angleX), sinX = Math.sin(angleX);
+            // Arka enerji silueti
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(withAlpha(glow, 0x18));
+            p.setShadowLayer(dp(22), 0, 0, glow);
+            canvas.drawOval(-104, -230, 104, 224, p);
+            p.clearShadowLayer();
 
-            for (int i = 0; i < sphereNodes.length; i++) {
-                float x0 = sphereNodes[i][0];
-                float y0 = sphereNodes[i][1];
-                float z0 = sphereNodes[i][2];
+            // Bacaklar ve diz zırhları
+            drawArmorPart(canvas, p, new float[]{-48,78,-8,78,-13,188,-31,188}, dark, light, glow);
+            drawArmorPart(canvas, p, new float[]{8,78,48,78,31,188,13,188}, dark, light, glow);
+            armorPlate(canvas, p, -25, 113, 22, 37, mid, light, glow);
+            armorPlate(canvas, p, 3, 113, 22, 37, mid, light, glow);
+            armorPlate(canvas, p, -34, 174, 31, 17, dark, light, glow);
+            armorPlate(canvas, p, 3, 174, 31, 17, dark, light, glow);
 
-                double x1 = x0 * cosY - z0 * sinY;
-                double z1 = z0 * cosY + x0 * sinY;
-                double y2 = y0 * cosX - z1 * sinX;
-                double z2 = z1 * cosX + y0 * sinX;
+            // Omuzlardan kollara uzanan zırh
+            armorPlate(canvas, p, -91, -105, 48, 47, mid, light, glow);
+            armorPlate(canvas, p, 43, -105, 48, 47, mid, light, glow);
+            drawArmorPart(canvas, p, new float[]{-88,-72,-55,-61,-69,28,-92,26}, dark, light, glow);
+            drawArmorPart(canvas, p, new float[]{55,-61,88,-72,92,26,69,28}, dark, light, glow);
+            armorPlate(canvas, p, -83, -18, 27, 43, mid, light, glow);
+            armorPlate(canvas, p, 56, -18, 27, 43, mid, light, glow);
 
-                projX[i] = cx + (float) (x1 * sphereR * pulse);
-                projY[i] = sphereCy + (float) (y2 * sphereR * pulse);
-                projZ[i] = (float) z2;
-            }
+            // Gövde ana zırhı
+            drawArmorPart(canvas, p, new float[]{-48,-111,48,-111,61,13,34,91,-34,91,-61,13}, dark, light, glow);
+            drawArmorPart(canvas, p, new float[]{-38,-99,38,-99,44,9,0,48,-44,9}, mid, light, glow);
+            armorPlate(canvas, p, -28, -76, 56, 29, dark, light, glow);
+            armorPlate(canvas, p, -34, -35, 68, 39, mid, light, glow);
+            armorPlate(canvas, p, -26, 13, 52, 34, dark, light, glow);
 
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(0.9f));
-            float maxDist = sphereR * 0.72f;
-            for (int i = 0; i < sphereNodes.length; i++) {
-                for (int j = i + 1; j < sphereNodes.length; j++) {
-                    float dx = projX[i] - projX[j];
-                    float dy = projY[i] - projY[j];
-                    float dist = (float) Math.hypot(dx, dy);
-                    if (dist < maxDist) {
-                        int alpha = (projZ[i] > 0 && projZ[j] > 0) ? 165 : 55;
-                        paint.setColor((alpha << 24) | (primaryColor & 0x00FFFFFF));
-                        canvas.drawLine(projX[i], projY[i], projX[j], projY[j], paint);
-                    }
-                }
-            }
+            // Göğüs enerji çekirdeği
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(withAlpha(glow, 0x55));
+            p.setShadowLayer(dp(15), 0, 0, glow);
+            canvas.drawCircle(0, -20, 13, p);
+            p.setColor(C_TEXT);
+            canvas.drawCircle(0, -20, 4.2f, p);
+            p.clearShadowLayer();
 
-            paint.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < sphereNodes.length; i++) {
-                boolean front = projZ[i] > 0;
-                paint.setColor(front ? C_TEXT : withAlpha(C_RED, 0x66));
-                float dotR = front ? dp(2.6f) : dp(1.4f);
-                canvas.drawCircle(projX[i], projY[i], dotR, paint);
-            }
+            // Boyun ve kask
+            armorPlate(canvas, p, -17, -137, 34, 27, dark, light, glow);
+            Path helmet = new Path();
+            helmet.moveTo(-39, -145); helmet.lineTo(-31, -190);
+            helmet.lineTo(-14, -211); helmet.lineTo(14, -211);
+            helmet.lineTo(31, -190); helmet.lineTo(39, -145);
+            helmet.lineTo(22, -128); helmet.lineTo(-22, -128); helmet.close();
+            p.setStyle(Paint.Style.FILL); p.setColor(dark); p.setShadowLayer(dp(8), 0, 0, glow);
+            canvas.drawPath(helmet, p); p.clearShadowLayer();
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f); p.setColor(light);
+            canvas.drawPath(helmet, p);
+            p.setStyle(Paint.Style.FILL);
+            Path visor = new Path();
+            visor.moveTo(-26, -177); visor.lineTo(-12, -190); visor.lineTo(12, -190);
+            visor.lineTo(26, -177); visor.lineTo(18, -158); visor.lineTo(-18, -158); visor.close();
+            p.setColor(withAlpha(glow, 0x66)); p.setShadowLayer(dp(10), 0, 0, glow);
+            canvas.drawPath(visor, p); p.clearShadowLayer();
+            p.setColor(C_TEXT);
+            canvas.drawRoundRect(-17, -174, -4, -170, 2, 2, p);
+            canvas.drawRoundRect(4, -174, 17, -170, 2, 2, p);
 
-            if (isAttachedToWindow()) postInvalidateDelayed(50L);
+            // Kask ve omuzlardaki ışıklı çizgiler
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f); p.setColor(glow);
+            canvas.drawLine(-26, -195, -17, -202, p);
+            canvas.drawLine(26, -195, 17, -202, p);
+            canvas.drawLine(-42, -90, -30, -81, p);
+            canvas.drawLine(42, -90, 30, -81, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        private void armorPlate(Canvas canvas, Paint p, float x, float y, float width,
+                                float height, int fill, int edge, int glow) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            p.setShadowLayer(dp(4), 0, 1, withAlpha(glow, 0x66));
+            canvas.drawRoundRect(x, y, x + width, y + height, 7, 7, p);
+            p.clearShadowLayer();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.6f);
+            p.setColor(edge);
+            canvas.drawRoundRect(x, y, x + width, y + height, 7, 7, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        private void drawArmorPart(Canvas canvas, Paint p, float[] points, int fill,
+                                   int edge, int glow) {
+            Path path = new Path();
+            path.moveTo(points[0], points[1]);
+            for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+            path.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            p.setShadowLayer(dp(5), 0, 1, withAlpha(glow, 0x55));
+            canvas.drawPath(path, p);
+            p.clearShadowLayer();
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.8f);
+            p.setColor(edge);
+            canvas.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL);
         }
     }
 
