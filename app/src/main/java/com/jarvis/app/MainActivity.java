@@ -720,9 +720,10 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // Temaya göre cihazda gerçekten bulunan Türkçe TTS seslerinden birini seç.
-    // Cihazda tek Türkçe ses varsa tüm karakterler aynı sesi kullanmak zorundadır.
-    private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme) {
+    // Her renk için ayrı Türkçe ses tercihi saklanır. Telefonda tek Türkçe ses
+    // varsa Android'in sınırı nedeniyle gerçek ses karakteri farklılaştırılamaz.
+    private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme,
+                                                    SharedPreferences settings) {
         if (engine == null) return;
         try {
             List<Voice> turkishVoices = new ArrayList<>();
@@ -740,30 +741,43 @@ public class MainActivity extends Activity implements RecognitionListener {
             java.util.Collections.sort(turkishVoices,
                     (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
 
-            // Çevrimdışı sesleri öncele; yeterli sayıda yoksa diğer Türkçe sesleri de kullan.
-            List<Voice> offlineVoices = new ArrayList<>();
-            for (Voice voice : turkishVoices) {
-                if (!voice.isNetworkConnectionRequired()) offlineVoices.add(voice);
+            String safeTheme = theme == null ? "red" : theme;
+            String savedName = settings == null ? "" :
+                    settings.getString("tts_voice_" + safeTheme, "");
+            Voice chosen = null;
+            if (!savedName.isEmpty()) {
+                for (Voice voice : turkishVoices) {
+                    if (savedName.equals(voice.getName())) {
+                        chosen = voice;
+                        break;
+                    }
+                }
             }
-            List<Voice> usable = offlineVoices.size() >= 2 ? offlineVoices : turkishVoices;
-            if (usable.size() > 1) {
+
+            if (chosen == null && !turkishVoices.isEmpty()) {
+                List<Voice> offline = new ArrayList<>();
+                for (Voice voice : turkishVoices) {
+                    if (!voice.isNetworkConnectionRequired()) offline.add(voice);
+                }
+                List<Voice> usable = offline.isEmpty() ? turkishVoices : offline;
                 String[] themes = {"red", "blue", "purple", "green", "cyan",
                         "orange", "gold", "pink", "white", "black"};
-                int themeIndex = 0;
+                int index = 0;
                 for (int i = 0; i < themes.length; i++) {
-                    if (themes[i].equals(theme)) { themeIndex = i; break; }
+                    if (themes[i].equals(safeTheme)) { index = i; break; }
                 }
-                engine.setVoice(usable.get(themeIndex % usable.size()));
+                chosen = usable.get(index % usable.size());
             }
-            // Aşırı düşük perde/hız Türkçe hecelemeyi belirginleştirebildiğinden
-            // doğal aralık korunur; karakter farkını mümkünse gerçek TTS sesi sağlar.
+            if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                engine.setVoice(chosen);
+            }
             engine.setPitch(1.0f);
-            engine.setSpeechRate(1.05f);
+            engine.setSpeechRate(1.0f);
         } catch (Exception e) {
             Log.w(TAG, "Karakter TTS profili uygulanamadı", e);
             try {
                 engine.setPitch(1.0f);
-                engine.setSpeechRate(1.05f);
+                engine.setSpeechRate(1.0f);
             } catch (Exception ignored) { }
         }
     }
@@ -771,7 +785,23 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void applyThemeVoiceProfile() {
         if (!ttsReady || tts == null) return;
         String theme = prefs == null ? "red" : prefs.getString("theme", "red");
-        applyCharacterVoiceProfile(tts, theme);
+        applyCharacterVoiceProfile(tts, theme, prefs);
+    }
+
+    // TTS'ye Markdown, bağlantı ve emoji artıkları göndermeyerek daha temiz
+    // Türkçe cümleler okut.
+    private String prepareSpeechText(String source) {
+        if (source == null) return "";
+        String clean = source.replaceAll("(?s)\x60\x60\x60.*?\x60\x60\x60", " ")
+                .replaceAll("https?://\\S+", " bağlantı ")
+                .replaceAll("\\[(.*?)\\]\\((.*?)\\)", "$1")
+                .replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "")
+                .replaceAll("[*_~\\x60]", "")
+                .replaceAll("[\\p{So}\\p{Sk}]", " ")
+                .replaceAll("\\s+", " ")
+                .replaceAll("([.!?]){2,}", "$1")
+                .trim();
+        return clean;
     }
 
     private void showThemePicker() {
@@ -803,31 +833,54 @@ public class MainActivity extends Activity implements RecognitionListener {
             Toast.makeText(this, "Ses seçenekleri henüz hazır değil.", Toast.LENGTH_SHORT).show();
             return;
         }
+        String theme = prefs.getString("theme", "red");
+        String voiceKey = "tts_voice_" + theme;
         List<Voice> available = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         try {
             for (Voice voice : tts.getVoices()) {
                 if (voice.getLocale() != null && "tr".equals(voice.getLocale().getLanguage())) {
                     available.add(voice);
-                    labels.add(voice.getName());
+                    String label = voice.getName();
+                    if (voice.isNetworkConnectionRequired()) label += " · çevrimiçi";
+                    else label += " · çevrimdışı";
+                    labels.add(label);
                 }
             }
         } catch (Exception ignored) { }
         if (available.isEmpty()) {
-            Toast.makeText(this, "Telefonda ek Türkçe ses bulunamadı. Metin okuma ayarlarından ses yükleyebilirsiniz.", Toast.LENGTH_LONG).show();
+            new AlertDialog.Builder(this)
+                    .setTitle("Türkçe ses bulunamadı")
+                    .setMessage("Telefonun Metin Okuma ayarlarından Türkçe ses verisini yükleyin. Ardından JARVIS'i yeniden açın.")
+                    .setPositiveButton("SES AYARLARI", (d, w) -> openTextToSpeechSettings())
+                    .setNegativeButton("KAPAT", null).show();
             return;
         }
-        String selected = prefs.getString("tts_voice", "");
+        String selected = prefs.getString(voiceKey, "");
         int checked = -1;
-        for (int i = 0; i < available.size(); i++) if (available.get(i).getName().equals(selected)) checked = i;
-        new AlertDialog.Builder(this).setTitle("JARVIS sesini seçin")
+        for (int i = 0; i < available.size(); i++) {
+            if (available.get(i).getName().equals(selected)) checked = i;
+        }
+        String character = getCharacterName();
+        new AlertDialog.Builder(this).setTitle(character + " · TÜRKÇE SES")
+                .setMessage("Bu seçim yalnızca mevcut karakterin rengine kaydedilir.")
                 .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
                     Voice chosen = available.get(which);
-                    prefs.edit().putString("tts_voice", chosen.getName()).apply();
+                    prefs.edit().putString(voiceKey, chosen.getName()).apply();
                     try { tts.setVoice(chosen); } catch (Exception ignored) { }
                     dialog.dismiss();
-                    Toast.makeText(this, "JARVIS sesi güncellendi.", Toast.LENGTH_SHORT).show();
-                }).setNegativeButton("KAPAT", null).show();
+                    Toast.makeText(this, character + " sesi kaydedildi.", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("SES AYARLARI", (d, w) -> openTextToSpeechSettings())
+                .setNegativeButton("KAPAT", null).show();
+    }
+
+    private void openTextToSpeechSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_TEXT_TO_SPEECH_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "Metin Okuma ayarları açılamadı.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void addImage(Bitmap bmp) {
@@ -1188,7 +1241,15 @@ public class MainActivity extends Activity implements RecognitionListener {
         params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "jarvis_utt");
         int res = TextToSpeech.ERROR;
         try {
-            res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jarvis_utt");
+            String spokenText = prepareSpeechText(text);
+            if (spokenText.isEmpty()) {
+                speakingNow = false;
+                abandonTtsAudioFocus();
+                onSpeechFinished();
+                return;
+            }
+            res = tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params,
+                    "jarvis_" + System.currentTimeMillis());
         } catch (Exception e) {
             Log.w(TAG, "tts speak error", e);
         }
@@ -3785,35 +3846,19 @@ public class MainActivity extends Activity implements RecognitionListener {
      * Gerçek OpenGL ES 1.x sahnesi. Karakter perspektifli 3B geometriyle çizilir;
      * parçalar derinlik tamponu, yüzey normalleri ve ışıklandırma kullanır.
      */
+    /**
+     * Yuvarlatılmış, ışıklandırılmış 3B android sahnesi.
+     * Bu yerel prosedürel modeldir; gerçek rig'li karakter modelleri daha sonra
+     * GLB/GLTF varlıklarıyla değiştirilebilir.
+     */
     private class ReactorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         private volatile int state = 0;
         private volatile String activeTheme = "red";
         private volatile long startedAt = System.currentTimeMillis();
         private float rotation = 0f;
-        private FloatBuffer vertexBuffer;
-        private FloatBuffer normalBuffer;
-        private final float[] cubeVertices = {
-            // Ön
-            -1,-1,1, 1,-1,1, 1,1,1,  -1,-1,1, 1,1,1, -1,1,1,
-            // Arka
-            1,-1,-1, -1,-1,-1, -1,1,-1,  1,-1,-1, -1,1,-1, 1,1,-1,
-            // Sol
-            -1,-1,-1, -1,-1,1, -1,1,1,  -1,-1,-1, -1,1,1, -1,1,-1,
-            // Sağ
-            1,-1,1, 1,-1,-1, 1,1,-1,  1,-1,1, 1,1,-1, 1,1,1,
-            // Üst
-            -1,1,1, 1,1,1, 1,1,-1,  -1,1,1, 1,1,-1, -1,1,-1,
-            // Alt
-            -1,-1,-1, 1,-1,-1, 1,-1,1,  -1,-1,-1, 1,-1,1, -1,-1,1
-        };
-        private final float[] cubeNormals = {
-            0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1,
-            0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1,
-            -1,0,0, -1,0,0, -1,0,0, -1,0,0, -1,0,0, -1,0,0,
-            1,0,0, 1,0,0, 1,0,0, 1,0,0, 1,0,0, 1,0,0,
-            0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,1,0,
-            0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0
-        };
+        private FloatBuffer sphereVertices;
+        private FloatBuffer sphereNormals;
+        private int sphereVertexCount;
         private final float[] mat = new float[4];
         private int glow = 0xFFFF3448;
         private float pulse = 0f;
@@ -3826,12 +3871,10 @@ public class MainActivity extends Activity implements RecognitionListener {
             setPreserveEGLContextOnPause(true);
         }
 
-        public void setState(int value) {
-            state = value;
-        }
+        public void setState(int value) { state = value; }
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-            gl.glClearColor(0.012f, 0.008f, 0.018f, 1f);
+            gl.glClearColor(0.008f, 0.010f, 0.018f, 1f);
             gl.glEnable(GL10.GL_DEPTH_TEST);
             gl.glDepthFunc(GL10.GL_LEQUAL);
             gl.glEnable(GL10.GL_CULL_FACE);
@@ -3841,18 +3884,53 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glShadeModel(GL10.GL_SMOOTH);
             gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
             gl.glEnableClientState(GL10.GL_NORMAL_ARRAY);
-            ByteBuffer vb = ByteBuffer.allocateDirect(cubeVertices.length * 4).order(ByteOrder.nativeOrder());
-            vertexBuffer = vb.asFloatBuffer();
-            vertexBuffer.put(cubeVertices).position(0);
-            ByteBuffer nb = ByteBuffer.allocateDirect(cubeNormals.length * 4).order(ByteOrder.nativeOrder());
-            normalBuffer = nb.asFloatBuffer();
-            normalBuffer.put(cubeNormals).position(0);
-            float[] ambient = {0.30f,0.30f,0.34f,1f};
-            float[] diffuse = {0.95f,0.95f,1f,1f};
-            float[] position = {-3f,5f,7f,1f};
+            buildSphereMesh();
+            float[] ambient = {0.24f, 0.27f, 0.34f, 1f};
+            float[] diffuse = {0.92f, 0.95f, 1f, 1f};
+            float[] position = {-3f, 5f, 7f, 1f};
             gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_AMBIENT, ambient, 0);
             gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_DIFFUSE, diffuse, 0);
             gl.glLightfv(GL10.GL_LIGHT0, GL10.GL_POSITION, position, 0);
+        }
+
+        private void buildSphereMesh() {
+            final int stacks = 18;
+            final int slices = 24;
+            float[] vertices = new float[stacks * slices * 6 * 3];
+            float[] normals = new float[vertices.length];
+            int p = 0;
+            for (int i = 0; i < stacks; i++) {
+                double phi0 = Math.PI * i / stacks;
+                double phi1 = Math.PI * (i + 1) / stacks;
+                for (int j = 0; j < slices; j++) {
+                    double theta0 = 2.0 * Math.PI * j / slices;
+                    double theta1 = 2.0 * Math.PI * (j + 1) / slices;
+                    p = putSphereVertex(vertices, normals, p, phi0, theta0);
+                    p = putSphereVertex(vertices, normals, p, phi1, theta0);
+                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
+                    p = putSphereVertex(vertices, normals, p, phi0, theta0);
+                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
+                    p = putSphereVertex(vertices, normals, p, phi0, theta1);
+                }
+            }
+            sphereVertexCount = p / 3;
+            ByteBuffer vb = ByteBuffer.allocateDirect(p * 4).order(ByteOrder.nativeOrder());
+            sphereVertices = vb.asFloatBuffer();
+            sphereVertices.put(vertices, 0, p).position(0);
+            ByteBuffer nb = ByteBuffer.allocateDirect(p * 4).order(ByteOrder.nativeOrder());
+            sphereNormals = nb.asFloatBuffer();
+            sphereNormals.put(normals, 0, p).position(0);
+        }
+
+        private int putSphereVertex(float[] vertices, float[] normals, int p,
+                                   double phi, double theta) {
+            float x = (float)(Math.sin(phi) * Math.cos(theta));
+            float y = (float)Math.cos(phi);
+            float z = (float)(Math.sin(phi) * Math.sin(theta));
+            vertices[p] = x; normals[p++] = x;
+            vertices[p] = y; normals[p++] = y;
+            vertices[p] = z; normals[p++] = z;
+            return p;
         }
 
         @Override public void onSurfaceChanged(GL10 gl, int width, int height) {
@@ -3860,7 +3938,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glViewport(0, 0, width, safeHeight);
             gl.glMatrixMode(GL10.GL_PROJECTION);
             gl.glLoadIdentity();
-            GLU.gluPerspective(gl, 38f, (float) width / safeHeight, 1f, 80f);
+            GLU.gluPerspective(gl, 38f, (float)width / safeHeight, 1f, 80f);
             gl.glMatrixMode(GL10.GL_MODELVIEW);
         }
 
@@ -3873,13 +3951,14 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
             gl.glMatrixMode(GL10.GL_MODELVIEW);
             gl.glLoadIdentity();
-            gl.glTranslatef(0f, -0.15f, -6.8f);
-            gl.glRotatef(7f, 1f, 0f, 0f);
+            gl.glTranslatef(0f, -0.12f, -6.6f);
+            gl.glRotatef(6f, 1f, 0f, 0f);
             drawPlatform(gl, elapsed);
             gl.glPushMatrix();
-            gl.glTranslatef(0f, (float)Math.sin(elapsed / 680.0) * 0.045f, 0f);
+            float bob = (float)Math.sin(elapsed / 620.0) * 0.045f;
+            gl.glTranslatef(0f, bob, 0f);
             gl.glRotatef(rotation, 0f, 1f, 0f);
-            rotation += state == 1 ? 0.42f : 0.20f;
+            rotation += state == 1 ? 0.48f : 0.19f;
             drawHero(gl, elapsed);
             gl.glPopMatrix();
         }
@@ -3897,123 +3976,172 @@ public class MainActivity extends Activity implements RecognitionListener {
             return 0xFFFF3448;
         }
 
-        private void setGlowColor(GL10 gl, int color, float alpha) {
-            gl.glDisable(GL10.GL_LIGHTING);
-            gl.glColor4f(((color >> 16) & 255) / 255f, ((color >> 8) & 255) / 255f,
-                    (color & 255) / 255f, alpha);
-        }
-
         private void setMetal(GL10 gl, float r, float g, float b) {
             gl.glEnable(GL10.GL_LIGHTING);
-            mat[0] = r;
-            mat[1] = g;
-            mat[2] = b;
-            mat[3] = 1f;
+            mat[0] = r; mat[1] = g; mat[2] = b; mat[3] = 1f;
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, mat, 0);
-            float[] specular = {0.72f, 0.76f, 0.84f, 1f};
+            float[] specular = {0.88f, 0.91f, 1f, 1f};
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_SPECULAR, specular, 0);
-            gl.glMaterialf(GL10.GL_FRONT_AND_BACK, GL10.GL_SHININESS, 54f);
+            gl.glMaterialf(GL10.GL_FRONT_AND_BACK, GL10.GL_SHININESS, 72f);
         }
 
-        private void box(GL10 gl, float x, float y, float z,
-                         float sx, float sy, float sz, float r, float g, float b) {
+        private void ellipsoid(GL10 gl, float x, float y, float z,
+                               float sx, float sy, float sz,
+                               float r, float g, float b) {
             gl.glPushMatrix();
-            gl.glTranslatef(x,y,z);
-            gl.glScalef(sx,sy,sz);
-            setMetal(gl,r,g,b);
-            vertexBuffer.position(0);
-            normalBuffer.position(0);
-            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, vertexBuffer);
-            gl.glNormalPointer(GL10.GL_FLOAT, 0, normalBuffer);
-            gl.glDrawArrays(GL10.GL_TRIANGLES,0,36);
+            gl.glTranslatef(x, y, z);
+            gl.glScalef(sx, sy, sz);
+            setMetal(gl, r, g, b);
+            sphereVertices.position(0);
+            sphereNormals.position(0);
+            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, sphereVertices);
+            gl.glNormalPointer(GL10.GL_FLOAT, 0, sphereNormals);
+            gl.glDrawArrays(GL10.GL_TRIANGLES, 0, sphereVertexCount);
             gl.glPopMatrix();
         }
 
-        private void glowBox(GL10 gl, float x,float y,float z,float sx,float sy,float sz,int color) {
+        private void glowOrb(GL10 gl, float x, float y, float z,
+                             float sx, float sy, float sz, int color) {
+            float r = ((color >> 16) & 255) / 255f;
+            float g = ((color >> 8) & 255) / 255f;
+            float b = (color & 255) / 255f;
             gl.glPushMatrix();
-            gl.glTranslatef(x,y,z);
-            gl.glScalef(sx,sy,sz);
-            setGlowColor(gl,color,1f);
-            vertexBuffer.position(0);
-            gl.glVertexPointer(3,GL10.GL_FLOAT,0,vertexBuffer);
-            gl.glDrawArrays(GL10.GL_TRIANGLES,0,36);
-            gl.glPopMatrix();
+            gl.glTranslatef(x, y, z);
+            gl.glScalef(sx, sy, sz);
+            gl.glDisable(GL10.GL_LIGHTING);
+            gl.glColor4f(r, g, b, 1f);
+            sphereVertices.position(0);
+            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, sphereVertices);
+            gl.glDrawArrays(GL10.GL_TRIANGLES, 0, sphereVertexCount);
             gl.glEnable(GL10.GL_LIGHTING);
+            gl.glPopMatrix();
         }
 
         private void drawHero(GL10 gl, long elapsed) {
             boolean shadow = "black".equals(activeTheme);
-            float bob = (float)Math.sin(elapsed / 530.0) * 0.025f;
-            float tintR = ((glow >> 16) & 255) / 255f;
-            float tintG = ((glow >> 8) & 255) / 255f;
-            float tintB = (glow & 255) / 255f;
-            float armorR = shadow ? 0.018f : 0.10f + tintR * 0.22f;
-            float armorG = shadow ? 0.025f : 0.10f + tintG * 0.22f;
-            float armorB = shadow ? 0.045f : 0.13f + tintB * 0.22f;
-            float gold = "gold".equals(activeTheme) ? 0.72f : 0.34f;
-            float core = 0.12f + Math.abs(pulse) * 0.10f;
+            float energy = 0.82f + Math.abs(pulse) * 0.18f;
+            float armorR = shadow ? 0.012f : 0.105f;
+            float armorG = shadow ? 0.018f : 0.135f;
+            float armorB = shadow ? 0.032f : 0.19f;
+            float silver = "gold".equals(activeTheme) ? 0.52f : 0.38f;
+            float limbSwing = (float)Math.sin(elapsed / 390.0) * (state == 1 ? 0.10f : 0.035f);
 
-            // Uzun, pelerinli asil siluet: arka katman, omuz zırhı ve ağır botlar.
-            box(gl,0f,0.08f,-0.34f,0.58f,1.13f,0.12f,0.035f,0.045f,0.075f);
-            box(gl,-0.34f,0.20f,-0.42f,0.22f,0.82f,0.10f,0.045f,0.055f,0.09f);
-            box(gl,0.34f,0.20f,-0.42f,0.22f,0.82f,0.10f,0.045f,0.055f,0.09f);
+            // Arkadaki zırh ve pelerin: küp yerine yumuşak, hacimli parçalar.
+            ellipsoid(gl, 0f, 0.02f, -0.27f, 0.48f, 0.88f, 0.16f,
+                    shadow ? 0.008f : 0.025f, 0.035f, 0.065f);
 
-            // Bacaklar ve diz mafsalları.
-            box(gl,-0.23f,-0.83f,0.02f,0.19f,0.55f,0.23f,0.12f,0.16f,0.22f);
-            box(gl,0.23f,-0.83f,0.02f,0.19f,0.55f,0.23f,0.12f,0.16f,0.22f);
-            box(gl,-0.23f,-0.50f,0.18f,0.22f,0.17f,0.08f,0.35f,0.42f,0.50f);
-            box(gl,0.23f,-0.50f,0.18f,0.22f,0.17f,0.08f,0.35f,0.42f,0.50f);
-            box(gl,-0.24f,-1.22f,0.13f,0.24f,0.16f,0.39f,0.045f,0.055f,0.075f);
-            box(gl,0.24f,-1.22f,0.13f,0.24f,0.16f,0.39f,0.045f,0.055f,0.075f);
+            // Bacaklar, diz eklemleri ve botlar.
+            ellipsoid(gl, -0.22f, -0.73f, 0f, 0.17f, 0.36f, 0.18f, 0.12f, 0.17f, 0.24f);
+            ellipsoid(gl, 0.22f, -0.73f, 0f, 0.17f, 0.36f, 0.18f, 0.12f, 0.17f, 0.24f);
+            ellipsoid(gl, -0.22f, -1.08f, 0.02f, 0.14f, 0.34f, 0.15f, 0.18f, 0.23f, 0.31f);
+            ellipsoid(gl, 0.22f, -1.08f, 0.02f, 0.14f, 0.34f, 0.15f, 0.18f, 0.23f, 0.31f);
+            ellipsoid(gl, -0.23f, -1.39f, 0.11f, 0.18f, 0.12f, 0.27f, 0.025f, 0.035f, 0.055f);
+            ellipsoid(gl, 0.23f, -1.39f, 0.11f, 0.18f, 0.12f, 0.27f, 0.025f, 0.035f, 0.055f);
 
-            // Gövde ve zırh göğüs plakaları.
-            box(gl,0f,0.18f,0f,0.48f,0.64f,0.25f,armorR,armorG,armorB);
-            box(gl,0f,0.23f,0.235f,0.37f,0.49f,0.055f,0.48f,0.53f,0.61f);
-            box(gl,0f,-0.18f,0.29f,0.28f,0.12f,0.045f,0.12f,0.16f,0.22f);
-            box(gl,-0.19f,0.12f,0.30f,0.09f,0.24f,0.045f,gold,0.42f,0.20f);
-            box(gl,0.19f,0.12f,0.30f,0.09f,0.24f,0.045f,gold,0.42f,0.20f);
+            // Gövde: göğüs, karın ve bel katmanları.
+            ellipsoid(gl, 0f, 0.06f, 0f, 0.43f, 0.57f, 0.25f, armorR, armorG, armorB);
+            ellipsoid(gl, 0f, 0.17f, 0.18f, 0.34f, 0.38f, 0.13f,
+                    0.40f, 0.47f, 0.57f);
+            ellipsoid(gl, 0f, -0.30f, 0.02f, 0.29f, 0.19f, 0.22f,
+                    0.075f, 0.10f, 0.16f);
+            ellipsoid(gl, 0f, -0.47f, 0f, 0.34f, 0.17f, 0.22f,
+                    0.12f, 0.16f, 0.22f);
 
-            // Omuz plakaları: geniş ve keskin, katmanlı şövalye formu.
-            box(gl,-0.63f,0.53f,0f,0.39f,0.28f,0.30f,0.16f,0.20f,0.29f);
-            box(gl,0.63f,0.53f,0f,0.39f,0.28f,0.30f,0.16f,0.20f,0.29f);
-            box(gl,-0.68f,0.53f,0.17f,0.28f,0.11f,0.12f,0.38f,0.43f,0.52f);
-            box(gl,0.68f,0.53f,0.17f,0.28f,0.11f,0.12f,0.38f,0.43f,0.52f);
+            // Omuzlar ve hareket eden kollar.
+            ellipsoid(gl, -0.48f, 0.42f, 0f, 0.24f, 0.21f, 0.24f, 0.20f, 0.27f, 0.37f);
+            ellipsoid(gl, 0.48f, 0.42f, 0f, 0.24f, 0.21f, 0.24f, 0.20f, 0.27f, 0.37f);
+            gl.glPushMatrix();
+            gl.glTranslatef(-0.58f, 0.17f, 0f);
+            gl.glRotatef(limbSwing * 35f, 1f, 0f, 0f);
+            ellipsoid(gl, 0f, -0.20f, 0f, 0.15f, 0.31f, 0.16f, 0.13f, 0.18f, 0.26f);
+            ellipsoid(gl, 0f, -0.55f, 0.04f, 0.14f, 0.29f, 0.15f, 0.19f, 0.25f, 0.34f);
+            ellipsoid(gl, 0f, -0.83f, 0.08f, 0.13f, 0.14f, 0.13f, 0.25f, 0.31f, 0.40f);
+            gl.glPopMatrix();
+            gl.glPushMatrix();
+            gl.glTranslatef(0.58f, 0.17f, 0f);
+            gl.glRotatef(-limbSwing * 35f, 1f, 0f, 0f);
+            ellipsoid(gl, 0f, -0.20f, 0f, 0.15f, 0.31f, 0.16f, 0.13f, 0.18f, 0.26f);
+            ellipsoid(gl, 0f, -0.55f, 0.04f, 0.14f, 0.29f, 0.15f, 0.19f, 0.25f, 0.34f);
+            ellipsoid(gl, 0f, -0.83f, 0.08f, 0.13f, 0.14f, 0.13f, 0.25f, 0.31f, 0.40f);
+            gl.glPopMatrix();
 
-            // Kollar: üst kol, dirsek ve ön kol zırhları.
-            box(gl,-0.68f,0.05f,0.02f,0.18f,0.38f,0.20f,0.12f,0.16f,0.23f);
-            box(gl,0.68f,0.05f,0.02f,0.18f,0.38f,0.20f,0.12f,0.16f,0.23f);
-            box(gl,-0.70f,-0.35f,0.10f,0.20f,0.38f,0.24f,0.19f,0.24f,0.32f);
-            box(gl,0.70f,-0.35f,0.10f,0.20f,0.38f,0.24f,0.19f,0.24f,0.32f);
+            // Boyun, biçimli miğfer ve tek parça karartılmış vizör.
+            ellipsoid(gl, 0f, 0.62f, 0f, 0.14f, 0.15f, 0.14f, 0.18f, 0.24f, 0.33f);
+            ellipsoid(gl, 0f, 0.91f, 0f, 0.29f, 0.34f, 0.25f, 0.12f, 0.17f, 0.25f);
+            ellipsoid(gl, 0f, 1.12f, -0.015f, 0.31f, 0.13f, 0.27f,
+                    0.22f, 0.29f, 0.40f);
+            ellipsoid(gl, 0f, 0.91f, 0.213f, 0.235f, 0.095f, 0.055f,
+                    0.008f, 0.015f, 0.026f);
+            glowOrb(gl, -0.105f, 0.925f, 0.263f, 0.045f, 0.018f, 0.016f, glow);
+            glowOrb(gl, 0.105f, 0.925f, 0.263f, 0.045f, 0.018f, 0.016f, glow);
 
-            // Boyun ve asil miğfer.
-            box(gl,0f,0.66f,0f,0.18f,0.16f,0.18f,0.08f,0.10f,0.14f);
-            box(gl,0f,0.94f,0f,0.31f,0.36f,0.27f,0.10f,0.14f,0.20f);
-            box(gl,0f,1.10f,0.02f,0.25f,0.12f,0.28f,0.22f,0.27f,0.36f);
-            box(gl,0f,0.90f,0.245f,0.23f,0.095f,0.035f,0.025f,0.035f,0.055f);
-            glowBox(gl,-0.105f,0.91f,0.286f,0.065f,0.018f,0.012f,glow);
-            glowBox(gl,0.105f,0.91f,0.286f,0.065f,0.018f,0.012f,glow);
+            // Reaktör ve enerji kanalları.
+            glowOrb(gl, 0f, 0.18f, 0.315f, 0.12f, 0.12f, 0.035f, glow);
+            glowOrb(gl, 0f, -0.06f, 0.235f, 0.025f, 0.18f, 0.022f, glow);
+            glowOrb(gl, -0.28f, 0.03f, 0.19f, 0.025f, 0.15f, 0.022f, glow);
+            glowOrb(gl, 0.28f, 0.03f, 0.19f, 0.025f, 0.15f, 0.022f, glow);
 
-            // Taç çıkıntıları / tema işaretleri.
-            box(gl,-0.22f,1.18f,0f,0.07f,0.18f,0.08f,gold,0.40f,0.17f);
-            box(gl,0.22f,1.18f,0f,0.07f,0.18f,0.08f,gold,0.40f,0.17f);
-            if ("gold".equals(activeTheme)) box(gl,0f,1.30f,0f,0.08f,0.20f,0.08f,0.72f,0.55f,0.18f);
-
-            // Göğüs reaktörü ve omurga ışık kanalları.
-            glowBox(gl,0f,0.23f,0.31f,0.13f,0.13f,0.025f,glow);
-            glowBox(gl,0f,-0.02f,0.30f,0.018f,0.20f,0.018f,glow);
-            glowBox(gl,-0.30f,0.02f,0.29f,0.025f,0.17f,0.018f,glow);
-            glowBox(gl,0.30f,0.02f,0.29f,0.025f,0.17f,0.018f,glow);
-
-            // Gölge temasında siyah zırh ve arkada iki uzun gölge kanadı.
-            if (shadow) {
-                box(gl,-0.48f,0.02f,-0.25f,0.18f,0.92f,0.10f,0.008f,0.012f,0.025f);
-                box(gl,0.48f,0.02f,-0.25f,0.18f,0.92f,0.10f,0.008f,0.012f,0.025f);
-                glowBox(gl,0f,0.23f,0.34f,0.18f,0.18f,0.02f,glow);
-            } else {
-                // Pelerin uçları; dönüşte hacim ve derinlik hissi verir.
-                box(gl,-0.48f,-0.15f,-0.28f,0.12f,0.82f,0.055f,0.035f,0.045f,0.075f);
-                box(gl,0.48f,-0.15f,-0.28f,0.12f,0.82f,0.055f,0.035f,0.045f,0.075f);
+            // Renklerin kendine özgü silueti ve imza parçaları.
+            if ("red".equals(activeTheme)) {
+                ellipsoid(gl, -0.23f, 1.22f, 0f, 0.07f, 0.20f, 0.09f, 0.48f, 0.06f, 0.10f);
+                ellipsoid(gl, 0.23f, 1.22f, 0f, 0.07f, 0.20f, 0.09f, 0.48f, 0.06f, 0.10f);
+            } else if ("blue".equals(activeTheme)) {
+                ellipsoid(gl, -0.31f, 0.88f, -0.02f, 0.09f, 0.23f, 0.08f, 0.10f, 0.34f, 0.62f);
+                ellipsoid(gl, 0.31f, 0.88f, -0.02f, 0.09f, 0.23f, 0.08f, 0.10f, 0.34f, 0.62f);
+            } else if ("purple".equals(activeTheme)) {
+                ellipsoid(gl, 0f, 1.30f, -0.01f, 0.10f, 0.24f, 0.10f, 0.32f, 0.12f, 0.55f);
+            } else if ("green".equals(activeTheme)) {
+                ellipsoid(gl, -0.68f, 0.55f, 0f, 0.12f, 0.25f, 0.06f, 0.10f, 0.42f, 0.24f);
+                ellipsoid(gl, 0.68f, 0.55f, 0f, 0.12f, 0.25f, 0.06f, 0.10f, 0.42f, 0.24f);
+            } else if ("cyan".equals(activeTheme)) {
+                ellipsoid(gl, -0.38f, 0.20f, 0f, 0.07f, 0.39f, 0.07f, 0.06f, 0.36f, 0.44f);
+                ellipsoid(gl, 0.38f, 0.20f, 0f, 0.07f, 0.39f, 0.07f, 0.06f, 0.36f, 0.44f);
+            } else if ("orange".equals(activeTheme)) {
+                ellipsoid(gl, -0.52f, 0.48f, 0.03f, 0.25f, 0.10f, 0.25f, 0.55f, 0.22f, 0.06f);
+                ellipsoid(gl, 0.52f, 0.48f, 0.03f, 0.25f, 0.10f, 0.25f, 0.55f, 0.22f, 0.06f);
+            } else if ("gold".equals(activeTheme)) {
+                ellipsoid(gl, 0f, 1.31f, 0f, 0.075f, 0.23f, 0.075f, 0.75f, 0.55f, 0.16f);
+            } else if ("pink".equals(activeTheme)) {
+                ellipsoid(gl, -0.34f, 0.65f, -0.10f, 0.12f, 0.32f, 0.08f, 0.52f, 0.15f, 0.34f);
+                ellipsoid(gl, 0.34f, 0.65f, -0.10f, 0.12f, 0.32f, 0.08f, 0.52f, 0.15f, 0.34f);
+            } else if ("white".equals(activeTheme)) {
+                ellipsoid(gl, -0.43f, 0.04f, -0.10f, 0.09f, 0.62f, 0.08f, 0.64f, 0.70f, 0.78f);
+                ellipsoid(gl, 0.43f, 0.04f, -0.10f, 0.09f, 0.62f, 0.08f, 0.64f, 0.70f, 0.78f);
+            } else if (shadow) {
+                ellipsoid(gl, -0.55f, 0.06f, -0.28f, 0.22f, 0.82f, 0.07f, 0.004f, 0.006f, 0.014f);
+                ellipsoid(gl, 0.55f, 0.06f, -0.28f, 0.22f, 0.82f, 0.07f, 0.004f, 0.006f, 0.014f);
+                glowOrb(gl, 0f, 0.18f, 0.35f, 0.17f, 0.17f, 0.025f, glow);
             }
+
+            // Altın/metal omuz vurguları tüm temalarda ortak imza detaylarıdır.
+            ellipsoid(gl, -0.50f, 0.43f, 0.19f, 0.13f, 0.055f, 0.045f,
+                    silver, silver * 0.78f, silver * 0.48f);
+            ellipsoid(gl, 0.50f, 0.43f, 0.19f, 0.13f, 0.055f, 0.045f,
+                    silver, silver * 0.78f, silver * 0.48f);
+            glowOrb(gl, 0f, 0.18f, 0.355f, 0.13f, 0.13f, 0.02f, glow);
+            if (energy > 1f) gl.glFlush();
+        }
+
+        private void drawPlatform(GL10 gl, long elapsed) {
+            float spin = (elapsed % 8000L) * 0.045f;
+            gl.glPushMatrix();
+            gl.glTranslatef(0f, -1.55f, 0f);
+            gl.glRotatef(spin, 0f, 1f, 0f);
+            gl.glDisable(GL10.GL_LIGHTING);
+            gl.glColor4f(((glow >> 16) & 255) / 255f,
+                    ((glow >> 8) & 255) / 255f, (glow & 255) / 255f, 0.9f);
+            for (int ring = 0; ring < 3; ring++) {
+                float radius = 0.92f + ring * 0.19f;
+                float[] points = new float[64 * 3];
+                for (int i = 0; i < 64; i++) {
+                    double angle = Math.PI * 2 * i / 64.0;
+                    points[i * 3] = (float)Math.cos(angle) * radius;
+                    points[i * 3 + 1] = 0f;
+                    points[i * 3 + 2] = (float)Math.sin(angle) * radius * 0.42f;
+                }
+                drawLines(gl, points, GL10.GL_LINE_LOOP, 64);
+            }
+            gl.glPopMatrix();
             gl.glEnable(GL10.GL_LIGHTING);
         }
 
@@ -4024,40 +4152,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
             gl.glVertexPointer(3, GL10.GL_FLOAT, 0, buffer);
             gl.glDrawArrays(mode, 0, count);
-        }
-
-        private void drawPlatform(GL10 gl, long elapsed) {
-            float spin = (elapsed % 8000L) * 0.045f;
-            gl.glPushMatrix();
-            gl.glTranslatef(0f,-1.42f,0f);
-            gl.glRotatef(spin,0f,1f,0f);
-            setGlowColor(gl,glow,0.95f);
-            for (int ring=0; ring<3; ring++) {
-                float radius = 1.05f + ring*0.18f;
-                float[] ringPoints = new float[64 * 3];
-                for (int i=0;i<64;i++) {
-                    double a = Math.PI*2*i/64.0;
-                    ringPoints[i*3]=(float)Math.cos(a)*radius;
-                    ringPoints[i*3+1]=0f;
-                    ringPoints[i*3+2]=(float)Math.sin(a)*radius*0.43f;
-                }
-                drawLines(gl, ringPoints, GL10.GL_LINE_LOOP, 64);
-            }
-            float[] tickPoints = new float[24 * 2 * 3];
-            for (int i=0;i<24;i++) {
-                double a = Math.PI*2*i/24.0 + Math.toRadians(spin);
-                float r1=1.02f, r2=(i%3==0)?1.42f:1.25f;
-                int k=i*6;
-                tickPoints[k]=(float)Math.cos(a)*r1;
-                tickPoints[k+1]=0.002f;
-                tickPoints[k+2]=(float)Math.sin(a)*r1*0.43f;
-                tickPoints[k+3]=(float)Math.cos(a)*r2;
-                tickPoints[k+4]=0.002f;
-                tickPoints[k+5]=(float)Math.sin(a)*r2*0.43f;
-            }
-            drawLines(gl, tickPoints, GL10.GL_LINES, 48);
-            gl.glPopMatrix();
-            gl.glEnable(GL10.GL_LIGHTING);
         }
     }
 
@@ -4529,7 +4623,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         public void speak(String text) {
             if (ttsReady && tts != null) {
                 String theme = getSharedPreferences("jarvis", MODE_PRIVATE).getString("theme", "red");
-                applyCharacterVoiceProfile(tts, theme);
+                applyCharacterVoiceProfile(tts, theme, getSharedPreferences("jarvis", MODE_PRIVATE));
                 tts.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime());
             }
         }
