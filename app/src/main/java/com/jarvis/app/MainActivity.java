@@ -103,12 +103,12 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private static final String TAG = "jarvis";
 
-    private static final int C_BG = 0xFF070305;
+    private static int C_BG = 0xFF070305;
     private static int C_RED = 0xFFFF2B3D;
     private static int C_RED_SOFT = 0xFFFF5F6D;
-    private static final int C_TEXT = 0xFFFFE9EC;
+    private static int C_TEXT = 0xFFFFE9EC;
     private static int C_MUTED = 0xFFC98F97;
-    private static final int C_CARD = 0xFF16070A;
+    private static int C_CARD = 0xFF16070A;
 
     private static final String GEMINI_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
@@ -209,8 +209,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         loadNotes();
         loadChatHistory();
 
-        getWindow().setStatusBarColor(0xFF050102);
-        getWindow().setNavigationBarColor(0xFF050102);
+        getWindow().setStatusBarColor(C_BG);
+        getWindow().setNavigationBarColor(C_BG);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         buildUi();
@@ -575,17 +575,63 @@ public class MainActivity extends Activity implements RecognitionListener {
     }
 
     private void applyThemePalette(String theme) {
-        if ("blue".equals(theme)) { C_RED = 0xFF238BFF; C_RED_SOFT = 0xFF70B7FF; }
-        else if ("purple".equals(theme)) { C_RED = 0xFF9B59FF; C_RED_SOFT = 0xFFC39AFF; }
-        else if ("green".equals(theme)) { C_RED = 0xFF20C878; C_RED_SOFT = 0xFF79E8B0; }
-        else if ("cyan".equals(theme)) { C_RED = 0xFF00BFCB; C_RED_SOFT = 0xFF78EAF0; }
-        else { C_RED = 0xFFFF2B3D; C_RED_SOFT = 0xFFFF5F6D; }
+        if ("blue".equals(theme)) {
+            C_BG = 0xFF030812; C_CARD = 0xFF071629; C_TEXT = 0xFFE8F3FF;
+            C_RED = 0xFF238BFF; C_RED_SOFT = 0xFF70B7FF;
+        } else if ("purple".equals(theme)) {
+            C_BG = 0xFF090510; C_CARD = 0xFF170D25; C_TEXT = 0xFFF3E9FF;
+            C_RED = 0xFF9B59FF; C_RED_SOFT = 0xFFC39AFF;
+        } else if ("green".equals(theme)) {
+            C_BG = 0xFF031009; C_CARD = 0xFF071B11; C_TEXT = 0xFFE7FFF1;
+            C_RED = 0xFF20C878; C_RED_SOFT = 0xFF79E8B0;
+        } else if ("cyan".equals(theme)) {
+            C_BG = 0xFF031013; C_CARD = 0xFF071B20; C_TEXT = 0xFFE5FCFF;
+            C_RED = 0xFF00BFCB; C_RED_SOFT = 0xFF78EAF0;
+        } else if ("orange".equals(theme)) {
+            C_BG = 0xFF140A03; C_CARD = 0xFF241306; C_TEXT = 0xFFFFF0E2;
+            C_RED = 0xFFFF781F; C_RED_SOFT = 0xFFFFB36B;
+        } else if ("gold".equals(theme)) {
+            C_BG = 0xFF120F03; C_CARD = 0xFF211B07; C_TEXT = 0xFFFFF7D9;
+            C_RED = 0xFFE3B52E; C_RED_SOFT = 0xFFFFDA70;
+        } else if ("pink".equals(theme)) {
+            C_BG = 0xFF14050D; C_CARD = 0xFF250A18; C_TEXT = 0xFFFFEAF3;
+            C_RED = 0xFFFF4F9A; C_RED_SOFT = 0xFFFF91C2;
+        } else if ("white".equals(theme)) {
+            C_BG = 0xFF0B0D10; C_CARD = 0xFF191D22; C_TEXT = 0xFFF1F4F8;
+            C_RED = 0xFFB9C7D8; C_RED_SOFT = 0xFFE2EAF3;
+        } else {
+            C_BG = 0xFF070305; C_CARD = 0xFF16070A; C_TEXT = 0xFFFFE9EC;
+            C_RED = 0xFFFF2B3D; C_RED_SOFT = 0xFFFF5F6D;
+        }
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
+    private void applyThemeVoiceProfile() {
+        if (tts == null || !ttsReady) return;
+        String theme = prefs.getString("theme", "red");
+        float pitch = 0.92f;
+        float rate = 1.0f;
+        if ("blue".equals(theme)) { pitch = 0.86f; rate = 0.96f; }
+        else if ("purple".equals(theme)) { pitch = 0.98f; rate = 1.00f; }
+        else if ("green".equals(theme)) { pitch = 0.96f; rate = 0.98f; }
+        else if ("cyan".equals(theme)) { pitch = 1.04f; rate = 1.02f; }
+        else if ("orange".equals(theme)) { pitch = 0.90f; rate = 1.04f; }
+        else if ("gold".equals(theme)) { pitch = 0.88f; rate = 0.97f; }
+        else if ("pink".equals(theme)) { pitch = 1.10f; rate = 1.02f; }
+        else if ("white".equals(theme)) { pitch = 1.00f; rate = 1.00f; }
+        try {
+            tts.setPitch(pitch);
+            tts.setSpeechRate(rate);
+        } catch (Exception e) {
+            Log.w(TAG, "Tema ses profili uygulanamadı", e);
+        }
+    }
+
     private void showThemePicker() {
-        String[] labels = {"Kırmızı", "Mavi", "Mor", "Yeşil", "Turkuaz"};
-        String[] keys = {"red", "blue", "purple", "green", "cyan"};
+        String[] labels = {"Kırmızı", "Mavi", "Mor", "Yeşil", "Turkuaz",
+                "Turuncu", "Altın", "Pembe", "Gümüş / Beyaz"};
+        String[] keys = {"red", "blue", "purple", "green", "cyan",
+                "orange", "gold", "pink", "white"};
         new AlertDialog.Builder(this).setTitle("Arayüz rengini seçin")
                 .setSingleChoiceItems(labels, java.util.Arrays.asList(keys).indexOf(
                         prefs.getString("theme", "red")), (dialog, which) -> {
@@ -896,6 +942,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
                 tts.setSpeechRate(1.0f);
                 tts.setPitch(0.92f);
+                ttsReady = true;
+                applyThemeVoiceProfile();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     String savedVoice = prefs.getString("tts_voice", "");
                     if (!savedVoice.isEmpty()) {
