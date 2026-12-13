@@ -679,6 +679,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         } else if ("white".equals(theme)) {
             C_BG = 0xFF0B0D10; C_CARD = 0xFF191D22; C_TEXT = 0xFFF1F4F8;
             C_RED = 0xFFB9C7D8; C_RED_SOFT = 0xFFE2EAF3;
+        } else if ("black".equals(theme)) {
+            C_BG = 0xFF020306; C_CARD = 0xFF090D14; C_TEXT = 0xFFE6F0FF;
+            C_RED = 0xFF687D9E; C_RED_SOFT = 0xFFB8C9E8;
         } else {
             C_BG = 0xFF070305; C_CARD = 0xFF16070A; C_TEXT = 0xFFFFE9EC;
             C_RED = 0xFFFF2B3D; C_RED_SOFT = 0xFFFF5F6D;
@@ -699,6 +702,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         else if ("gold".equals(theme)) { pitch = 0.88f; rate = 0.97f; }
         else if ("pink".equals(theme)) { pitch = 1.10f; rate = 1.02f; }
         else if ("white".equals(theme)) { pitch = 1.00f; rate = 1.00f; }
+        else if ("black".equals(theme)) { pitch = 0.82f; rate = 0.94f; }
         try {
             tts.setPitch(pitch);
             tts.setSpeechRate(rate);
@@ -717,10 +721,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                 "Turuncu — Enerji ve mühendislik",
                 "Altın — Komuta ve liderlik",
                 "Pembe — Empati ve sosyal zekâ",
-                "Gümüş — Güvenlik ve koruma"
+                "Gümüş — Güvenlik ve koruma",
+                "Siyah — Gölge ve gizlilik"
         };
         String[] keys = {"red", "blue", "purple", "green", "cyan",
-                "orange", "gold", "pink", "white"};
+                "orange", "gold", "pink", "white", "black"};
         new AlertDialog.Builder(this).setTitle("Arayüz rengini seçin")
                 .setSingleChoiceItems(labels, java.util.Arrays.asList(keys).indexOf(
                         prefs.getString("theme", "red")), (dialog, which) -> {
@@ -3787,6 +3792,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             else if ("pink".equals(theme)) { mid = 0xFF54263F; light = 0xFFFFB6D7; }
             else if ("cyan".equals(theme)) { mid = 0xFF17434B; light = 0xFF9BF7FF; }
             else if ("white".equals(theme)) { mid = 0xFF3C4653; light = 0xFFF0F5FC; }
+            else if ("black".equals(theme)) { dark = 0xFF02040A; mid = 0xFF101827; light = 0xFF657A9B; }
 
             drawPowerAura(canvas, p, theme, elapsed, glow);
 
@@ -3927,6 +3933,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             if ("gold".equals(theme)) return "KOMUTA  /  LİDERLİK";
             if ("pink".equals(theme)) return "EMPATİ  /  SOSYAL ZEKÂ";
             if ("white".equals(theme)) return "GÜVENLİK  /  KORUMA";
+            if ("black".equals(theme)) return "GÖLGE  /  GİZLİLİK";
             return "SAVAŞ  /  SAVUNMA";
         }
 
@@ -3974,6 +3981,20 @@ public class MainActivity extends Activity implements RecognitionListener {
             } else if ("white".equals(theme)) {
                 canvas.drawCircle(0,0,dp(120),p);
                 canvas.drawCircle(0,0,dp(132),p);
+            } else if ("black".equals(theme)) {
+                // Gölge modu: karakterin çevresinde kayan karanlık parçacıklar ve kesik enerji halkaları.
+                p.setStrokeWidth(dp(2.0f));
+                canvas.drawArc(-dp(145),-dp(195),dp(145),dp(195),phase*32,105,false,p);
+                canvas.drawArc(-dp(145),-dp(195),dp(145),dp(195),180-phase*24,75,false,p);
+                p.setStyle(Paint.Style.FILL);
+                for (int i=0;i<9;i++) {
+                    float a=(float)Math.toRadians(phase*42+i*40);
+                    float x=(float)Math.cos(a)*dp(112+i%3*12);
+                    float y=(float)Math.sin(a)*dp(145+i%2*14);
+                    p.setColor(withAlpha(glow, (int)(90+70*(0.5+0.5*Math.sin(phase+i)))));
+                    canvas.drawCircle(x,y,dp(2+i%3),p);
+                }
+                p.setStyle(Paint.Style.STROKE); p.setColor(glow);
             } else {
                 canvas.drawArc(-dp(128),-dp(185),dp(128),dp(185),phase*20,115,false,p);
                 canvas.drawArc(-dp(128),-dp(185),dp(128),dp(185),180+phase*20,115,false,p);
