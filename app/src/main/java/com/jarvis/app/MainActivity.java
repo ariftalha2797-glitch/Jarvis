@@ -792,7 +792,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     // Türkçe cümleler okut.
     private String prepareSpeechText(String source) {
         if (source == null) return "";
-        String clean = source.replaceAll("(?s)\x60\x60\x60.*?\x60\x60\x60", " ")
+        String clean = source.replaceAll("(?s)```.*?```", " ")
                 .replaceAll("https?://\\S+", " bağlantı ")
                 .replaceAll("\\[(.*?)\\]\\((.*?)\\)", "$1")
                 .replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "")
