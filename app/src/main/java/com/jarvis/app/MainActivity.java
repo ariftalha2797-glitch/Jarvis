@@ -3905,12 +3905,13 @@ public class MainActivity extends Activity implements RecognitionListener {
                 for (int j = 0; j < slices; j++) {
                     double theta0 = 2.0 * Math.PI * j / slices;
                     double theta1 = 2.0 * Math.PI * (j + 1) / slices;
+                    // Dışa bakan üçgen sırası: ön yüzler culling ile korunur.
                     p = putSphereVertex(vertices, normals, p, phi0, theta0);
+                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
                     p = putSphereVertex(vertices, normals, p, phi1, theta0);
-                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
                     p = putSphereVertex(vertices, normals, p, phi0, theta0);
-                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
                     p = putSphereVertex(vertices, normals, p, phi0, theta1);
+                    p = putSphereVertex(vertices, normals, p, phi1, theta1);
                 }
             }
             sphereVertexCount = p / 3;
