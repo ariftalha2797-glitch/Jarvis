@@ -3880,6 +3880,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             float armorR = shadow ? 0.018f : 0.10f + tintR * 0.22f;
             float armorG = shadow ? 0.025f : 0.10f + tintG * 0.22f;
             float armorB = shadow ? 0.045f : 0.13f + tintB * 0.22f;
+            float gold = "gold".equals(activeTheme) ? 0.72f : 0.34f;
             float core = 0.12f + Math.abs(pulse) * 0.10f;
 
             // Uzun, pelerinli asil siluet: arka katman, omuz zırhı ve ağır botlar.
