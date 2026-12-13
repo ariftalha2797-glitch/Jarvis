@@ -796,7 +796,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .replaceAll("https?://\\S+", " bağlantı ")
                 .replaceAll("\\[(.*?)\\]\\((.*?)\\)", "$1")
                 .replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "")
-                .replaceAll("[*_~\\x60]", "")
+                .replaceAll("[*_~`]", "")
                 .replaceAll("[\\p{So}\\p{Sk}]", " ")
                 .replaceAll("\\s+", " ")
                 .replaceAll("([.!?]){2,}", "$1")
