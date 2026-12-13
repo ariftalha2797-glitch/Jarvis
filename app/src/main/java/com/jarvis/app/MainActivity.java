@@ -3806,7 +3806,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
             gl.glMatrixMode(GL10.GL_MODELVIEW);
             gl.glLoadIdentity();
-            gl.glTranslatef(0f, -0.15f, -10.4f);
+            gl.glTranslatef(0f, -0.15f, -6.8f);
             gl.glRotatef(7f, 1f, 0f, 0f);
             drawPlatform(gl, elapsed);
             gl.glPushMatrix();
@@ -3870,9 +3870,12 @@ public class MainActivity extends Activity implements RecognitionListener {
         private void drawHero(GL10 gl, long elapsed) {
             boolean shadow = "black".equals(activeTheme);
             float bob = (float)Math.sin(elapsed / 530.0) * 0.025f;
-            float gold = "gold".equals(activeTheme) ? 0.62f : 0.34f;
-            float blue = "blue".equals(activeTheme) ? 0.48f : 0.28f;
-            float red = shadow ? 0.035f : 0.34f;
+            float tintR = ((glow >> 16) & 255) / 255f;
+            float tintG = ((glow >> 8) & 255) / 255f;
+            float tintB = (glow & 255) / 255f;
+            float armorR = shadow ? 0.018f : 0.10f + tintR * 0.22f;
+            float armorG = shadow ? 0.025f : 0.10f + tintG * 0.22f;
+            float armorB = shadow ? 0.045f : 0.13f + tintB * 0.22f;
             float core = 0.12f + Math.abs(pulse) * 0.10f;
 
             // Uzun, pelerinli asil siluet: arka katman, omuz zırhı ve ağır botlar.
@@ -3889,7 +3892,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             box(gl,0.24f,-1.22f,0.13f,0.24f,0.16f,0.39f,0.045f,0.055f,0.075f);
 
             // Gövde ve zırh göğüs plakaları.
-            box(gl,0f,0.18f,0f,0.48f,0.64f,0.25f,red,0.075f,0.10f);
+            box(gl,0f,0.18f,0f,0.48f,0.64f,0.25f,armorR,armorG,armorB);
             box(gl,0f,0.23f,0.235f,0.37f,0.49f,0.055f,0.48f,0.53f,0.61f);
             box(gl,0f,-0.18f,0.29f,0.28f,0.12f,0.045f,0.12f,0.16f,0.22f);
             box(gl,-0.19f,0.12f,0.30f,0.09f,0.24f,0.045f,gold,0.42f,0.20f);
