@@ -3780,8 +3780,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glCullFace(GL10.GL_BACK);
             gl.glEnable(GL10.GL_LIGHTING);
             gl.glEnable(GL10.GL_LIGHT0);
-            gl.glEnable(GL10.GL_COLOR_MATERIAL);
-            gl.glColorMaterial(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE);
             gl.glShadeModel(GL10.GL_SMOOTH);
             gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
             gl.glEnableClientState(GL10.GL_NORMAL_ARRAY);
@@ -3849,7 +3847,14 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         private void setMetal(GL10 gl, float r, float g, float b) {
             gl.glEnable(GL10.GL_LIGHTING);
-            gl.glColor4f(r,g,b,1f);
+            mat[0] = r;
+            mat[1] = g;
+            mat[2] = b;
+            mat[3] = 1f;
+            gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, mat, 0);
+            float[] specular = {0.72f, 0.76f, 0.84f, 1f};
+            gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_SPECULAR, specular, 0);
+            gl.glMaterialf(GL10.GL_FRONT_AND_BACK, GL10.GL_SHININESS, 54f);
         }
 
         private void box(GL10 gl, float x, float y, float z,
