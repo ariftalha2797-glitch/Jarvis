@@ -698,30 +698,36 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    private void applyThemeVoiceProfile() {
-        if (tts == null || !ttsReady) return;
-        String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+    // Her renk/karakter için ortak ses profili. Android TTS aynı Türkçe sesi
+    // kullanır; perde ve konuşma hızı karakter hissini değiştirir.
+    private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme) {
+        if (engine == null) return;
         float pitch;
         float rate;
-        // Her karakter için ayrı konuşma profili. Pitch ve hız, cihazın TTS motoruyla sınırlıdır.
-        switch (theme) {
-            case "blue":   pitch = 0.88f; rate = 0.98f; break; // JARVIS: sakin, net
-            case "purple": pitch = 1.03f; rate = 0.99f; break; // ORACLE: düşünceli
-            case "green":  pitch = 0.96f; rate = 0.93f; break; // GAIA: yumuşak, dingin
-            case "cyan":   pitch = 1.12f; rate = 1.08f; break; // SONIC: canlı, hızlı
-            case "orange": pitch = 0.90f; rate = 1.09f; break; // FORGE: enerjik
-            case "gold":   pitch = 0.84f; rate = 0.94f; break; // AEGIS: otoriter
-            case "pink":   pitch = 1.16f; rate = 1.04f; break; // ECHO: sıcak
-            case "white":  pitch = 1.00f; rate = 0.97f; break; // SENTINEL: dengeli
-            case "black":  pitch = 0.76f; rate = 0.90f; break; // WRAITH: alçak, ağır
-            default:       pitch = 0.82f; rate = 0.96f; break; // ULTRON: sert, tok
+        switch (theme == null ? "red" : theme) {
+            case "blue":   pitch = 0.86f; rate = 0.96f; break; // JARVIS
+            case "purple": pitch = 1.02f; rate = 0.99f; break; // ORACLE
+            case "green":  pitch = 0.95f; rate = 0.94f; break; // GAIA
+            case "cyan":   pitch = 1.08f; rate = 1.06f; break; // SONIC
+            case "orange": pitch = 0.90f; rate = 1.04f; break; // FORGE
+            case "gold":   pitch = 0.84f; rate = 0.94f; break; // AEGIS
+            case "pink":   pitch = 1.10f; rate = 1.02f; break; // ECHO
+            case "white":  pitch = 0.98f; rate = 0.97f; break; // SENTINEL
+            case "black":  pitch = 0.74f; rate = 0.88f; break; // WRAITH
+            default:       pitch = 0.78f; rate = 0.91f; break; // ULTRON
         }
         try {
-            tts.setPitch(pitch);
-            tts.setSpeechRate(rate);
+            engine.setPitch(pitch);
+            engine.setSpeechRate(rate);
         } catch (Exception e) {
-            Log.w(TAG, "Tema ses profili uygulanamadı", e);
+            Log.w(TAG, "Karakter ses profili uygulanamadı", e);
         }
+    }
+
+    private void applyThemeVoiceProfile() {
+        if (!ttsReady || tts == null) return;
+        String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+        applyCharacterVoiceProfile(tts, theme);
     }
 
     private void showThemePicker() {
@@ -4475,17 +4481,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         public void speak(String text) {
             if (ttsReady && tts != null) {
                 String theme = getSharedPreferences("jarvis", MODE_PRIVATE).getString("theme", "red");
-                float pitch = 0.82f, rate = 0.96f;
-                if ("blue".equals(theme)) { pitch = 0.88f; rate = 0.98f; }
-                else if ("purple".equals(theme)) { pitch = 1.03f; rate = 0.99f; }
-                else if ("green".equals(theme)) { pitch = 0.96f; rate = 0.93f; }
-                else if ("cyan".equals(theme)) { pitch = 1.12f; rate = 1.08f; }
-                else if ("orange".equals(theme)) { pitch = 0.90f; rate = 1.09f; }
-                else if ("gold".equals(theme)) { pitch = 0.84f; rate = 0.94f; }
-                else if ("pink".equals(theme)) { pitch = 1.16f; rate = 1.04f; }
-                else if ("white".equals(theme)) { pitch = 1.00f; rate = 0.97f; }
-                else if ("black".equals(theme)) { pitch = 0.76f; rate = 0.90f; }
-                try { tts.setPitch(pitch); tts.setSpeechRate(rate); } catch (Exception ignored) { }
+                applyCharacterVoiceProfile(tts, theme);
                 tts.speak(text, TextToSpeech.QUEUE_ADD, null, "j" + System.nanoTime());
             }
         }
