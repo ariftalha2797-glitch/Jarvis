@@ -680,8 +680,26 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
     }
 
+    // Ekrandaki büyük harfli isimleri konuşmada normal yazımla kullan.
+    private String getCharacterSpeechName() {
+        String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+        switch (theme) {
+            case "blue": return "Jarvis";
+            case "red": return "Ultron";
+            case "purple": return "Oracle";
+            case "green": return "Gaia";
+            case "cyan": return "Sonic";
+            case "orange": return "Forge";
+            case "gold": return "Aegis";
+            case "pink": return "Echo";
+            case "white": return "Sentinel";
+            case "black": return "Wraith";
+            default: return "Ultron";
+        }
+    }
+
     private String getCharacterGreeting() {
-        return "Merhaba efendim, ben " + getCharacterName()
+        return "Merhaba efendim, ben " + getCharacterSpeechName()
                 + ". Emrinizdeyim.";
     }
 
@@ -797,6 +815,18 @@ public class MainActivity extends Activity implements RecognitionListener {
                 .replaceAll("\\[(.*?)\\]\\((.*?)\\)", "$1")
                 .replaceAll("(?m)^\\s{0,3}#{1,6}\\s*", "")
                 .replaceAll("[*_~`]", "")
+                // TTS büyük harfli kısaltmaları ve apostroflu harf dizilerini
+                // tek tek okuyabiliyor; karakter adlarını normal yazıma çevir.
+                .replaceAll("(?i)\\bU['’]*\\s*L['’]*\\s*T['’]*\\s*R['’]*\\s*O['’]*\\s*N\\b", "Ultron")
+                .replaceAll("(?i)\\bJ['’]*\\s*A['’]*\\s*R['’]*\\s*V['’]*\\s*I['’]*\\s*S\\b", "Jarvis")
+                .replaceAll("(?i)\\bORACLE\\b", "Oracle")
+                .replaceAll("(?i)\\bGAIA\\b", "Gaia")
+                .replaceAll("(?i)\\bSONIC\\b", "Sonic")
+                .replaceAll("(?i)\\bFORGE\\b", "Forge")
+                .replaceAll("(?i)\\bAEGIS\\b", "Aegis")
+                .replaceAll("(?i)\\bECHO\\b", "Echo")
+                .replaceAll("(?i)\\bSENTINEL\\b", "Sentinel")
+                .replaceAll("(?i)\\bWRAITH\\b", "Wraith")
                 .replaceAll("[\\p{So}\\p{Sk}]", " ")
                 .replaceAll("\\s+", " ")
                 .replaceAll("([.!?]){2,}", "$1")
