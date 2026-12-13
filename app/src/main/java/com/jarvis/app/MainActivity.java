@@ -85,11 +85,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import javax.microedition.khronos.opengles.GL10;
-import javax.microedition.khronos.egl.EGLConfig;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -231,7 +226,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
-        if (reactor != null) reactor.onResume();
         JarvisService.setActivityVisible(true);
         // Uyandırma sözcüğü özelliği kaldırıldı; mikrofon yalnızca kullanıcı başlatınca açılır.
     }
@@ -240,7 +234,6 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onStop() {
         super.onStop();
         activityResumed = false;
-        if (reactor != null) reactor.onPause();
         stopListening();
         JarvisService.setActivityVisible(false);
         abandonTtsAudioFocus();
@@ -3712,7 +3705,16 @@ public class MainActivity extends Activity implements RecognitionListener {
                     wakeOn = false;
 
                     boolean newProactive = proactive.isChecked();
-                    if (newProactive != proactiveOn) setProactive(newProactive)    /**
+                    if (newProactive != proactiveOn) setProactive(newProactive);
+                    syncJarvisService();
+
+                    stopListening();
+                })
+                .setNegativeButton("KAPAT", null)
+                .show();
+    }
+
+    /**
      * Gerçek OpenGL ES 1.x sahnesi. Karakter perspektifli 3B geometriyle çizilir;
      * parçalar derinlik tamponu, yüzey normalleri ve ışıklandırma kullanır.
      */
@@ -3983,12 +3985,6 @@ public class MainActivity extends Activity implements RecognitionListener {
             drawLines(gl, tickPoints, GL10.GL_LINES, 48);
             gl.glPopMatrix();
             gl.glEnable(GL10.GL_LIGHTING);
-        }
-    }Paint.Style.STROKE);
-            p.setStrokeWidth(1.8f);
-            p.setColor(edge);
-            canvas.drawPath(path, p);
-            p.setStyle(Paint.Style.FILL);
         }
     }
 
