@@ -877,7 +877,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private void openTextToSpeechSettings() {
         try {
-            startActivity(new Intent(Settings.ACTION_TEXT_TO_SPEECH_SETTINGS));
+            startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
         } catch (Exception e) {
             Toast.makeText(this, "Metin Okuma ayarları açılamadı.", Toast.LENGTH_SHORT).show();
         }
