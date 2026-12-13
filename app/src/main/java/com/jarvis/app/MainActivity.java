@@ -3910,6 +3910,8 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glClearColor(0.008f, 0.010f, 0.018f, 1f);
             gl.glEnable(GL10.GL_DEPTH_TEST);
             gl.glDepthFunc(GL10.GL_LEQUAL);
+            gl.glEnable(GL10.GL_BLEND);
+            gl.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE_MINUS_SRC_ALPHA);
             gl.glEnable(GL10.GL_CULL_FACE);
             gl.glCullFace(GL10.GL_BACK);
             gl.glEnable(GL10.GL_LIGHTING);
@@ -4056,7 +4058,7 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         private void setMetal(GL10 gl, float r, float g, float b) {
             gl.glEnable(GL10.GL_LIGHTING);
-            mat[0] = r; mat[1] = g; mat[2] = b; mat[3] = 1f;
+            mat[0] = r; mat[1] = g; mat[2] = b; mat[3] = 0.62f;
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, mat, 0);
             float[] specular = {0.88f, 0.91f, 1f, 1f};
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_SPECULAR, specular, 0);
@@ -4087,7 +4089,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glTranslatef(x, y, z);
             gl.glScalef(sx, sy, sz);
             gl.glDisable(GL10.GL_LIGHTING);
-            gl.glColor4f(r, g, b, 1f);
+            gl.glColor4f(r, g, b, 0.88f);
             sphereVertices.position(0);
             gl.glVertexPointer(3, GL10.GL_FLOAT, 0, sphereVertices);
             gl.glDrawArrays(GL10.GL_TRIANGLES, 0, sphereVertexCount);
@@ -4239,6 +4241,82 @@ public class MainActivity extends Activity implements RecognitionListener {
                 glowOrb(gl, 0f, 0.10f, 0.36f, 0.15f, 0.15f, 0.025f, glow);
             }
 
+            // Karakter kimliğini siluete taşıyan imza parçaları.
+            if ("red".equals(activeTheme)) {
+                // ULTRON: keskin alın tacı, dar göz yarıkları ve katmanlı çene maskesi.
+                armorBox(gl, 0f, 1.145f, 0.015f, 0.105f, 0.16f, 0.105f,
+                        0.42f, 0.018f, 0.045f);
+                armorBox(gl, -0.155f, 0.79f, 0.245f, 0.09f, 0.13f, 0.035f,
+                        0.31f, 0.025f, 0.045f);
+                armorBox(gl, 0.155f, 0.79f, 0.245f, 0.09f, 0.13f, 0.035f,
+                        0.31f, 0.025f, 0.045f);
+                glowOrb(gl, -0.105f, 0.835f, 0.291f, 0.065f, 0.012f, 0.012f, glow);
+                glowOrb(gl, 0.105f, 0.835f, 0.291f, 0.065f, 0.012f, 0.012f, glow);
+                armorBox(gl, 0f, 0.665f, 0.235f, 0.15f, 0.055f, 0.055f,
+                        0.22f, 0.018f, 0.032f);
+                armorBox(gl, -0.29f, 0.35f, 0.08f, 0.10f, 0.23f, 0.16f,
+                        0.30f, 0.025f, 0.05f);
+                armorBox(gl, 0.29f, 0.35f, 0.08f, 0.10f, 0.23f, 0.16f,
+                        0.30f, 0.025f, 0.05f);
+                glowOrb(gl, 0f, 0.10f, 0.365f, 0.14f, 0.14f, 0.025f, glow);
+            } else if ("blue".equals(activeTheme)) {
+                // JARVIS: temiz alın anteni ve simetrik mavi omuz kanatçıkları.
+                armorBox(gl, 0f, 1.17f, 0f, 0.035f, 0.18f, 0.04f, 0.10f, 0.42f, 0.78f);
+                armorBox(gl, -0.59f, 0.48f, -0.02f, 0.13f, 0.29f, 0.09f, 0.06f, 0.30f, 0.62f);
+                armorBox(gl, 0.59f, 0.48f, -0.02f, 0.13f, 0.29f, 0.09f, 0.06f, 0.30f, 0.62f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.13f, 0.13f, 0.025f, glow);
+            } else if ("purple".equals(activeTheme)) {
+                // ORACLE: baş arkasında veri halkası etkisi veren dikey kristal tepe.
+                armorBox(gl, 0f, 1.22f, -0.02f, 0.075f, 0.22f, 0.075f, 0.34f, 0.12f, 0.62f);
+                armorBox(gl, -0.36f, 0.39f, 0.02f, 0.075f, 0.22f, 0.12f, 0.30f, 0.10f, 0.52f);
+                armorBox(gl, 0.36f, 0.39f, 0.02f, 0.075f, 0.22f, 0.12f, 0.30f, 0.10f, 0.52f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.13f, 0.13f, 0.025f, glow);
+            } else if ("green".equals(activeTheme)) {
+                // GAIA: yaprak biçimli omuz panelleri ve yeşil göğüs çekirdeği.
+                armorBox(gl, -0.65f, 0.52f, 0f, 0.10f, 0.30f, 0.07f, 0.08f, 0.42f, 0.23f);
+                armorBox(gl, 0.65f, 0.52f, 0f, 0.10f, 0.30f, 0.07f, 0.08f, 0.42f, 0.23f);
+                armorBox(gl, 0f, 1.15f, 0f, 0.07f, 0.13f, 0.07f, 0.10f, 0.48f, 0.26f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.13f, 0.13f, 0.025f, glow);
+            } else if ("cyan".equals(activeTheme)) {
+                // SONIC: geriye uzanan aerodinamik sırt yüzgeçleri.
+                armorBox(gl, -0.43f, 0.20f, -0.20f, 0.075f, 0.40f, 0.20f, 0.035f, 0.34f, 0.42f);
+                armorBox(gl, 0.43f, 0.20f, -0.20f, 0.075f, 0.40f, 0.20f, 0.035f, 0.34f, 0.42f);
+                armorBox(gl, 0f, 1.12f, 0f, 0.045f, 0.12f, 0.045f, 0.04f, 0.48f, 0.52f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.13f, 0.13f, 0.025f, glow);
+            } else if ("orange".equals(activeTheme)) {
+                // FORGE: geniş mühendislik omuzları ve çift enerji modülü.
+                armorBox(gl, -0.56f, 0.43f, 0.02f, 0.25f, 0.12f, 0.23f, 0.56f, 0.24f, 0.055f);
+                armorBox(gl, 0.56f, 0.43f, 0.02f, 0.25f, 0.12f, 0.23f, 0.56f, 0.24f, 0.055f);
+                glowOrb(gl, -0.56f, 0.43f, 0.255f, 0.08f, 0.08f, 0.025f, glow);
+                glowOrb(gl, 0.56f, 0.43f, 0.255f, 0.08f, 0.08f, 0.025f, glow);
+            } else if ("gold".equals(activeTheme)) {
+                // AEGIS: yüksek komuta tacı ve geniş göğüs amblemi.
+                armorBox(gl, 0f, 1.22f, 0f, 0.095f, 0.20f, 0.09f, 0.78f, 0.59f, 0.16f);
+                armorBox(gl, -0.55f, 0.40f, 0.02f, 0.18f, 0.16f, 0.18f, 0.66f, 0.48f, 0.12f);
+                armorBox(gl, 0.55f, 0.40f, 0.02f, 0.18f, 0.16f, 0.18f, 0.66f, 0.48f, 0.12f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.14f, 0.14f, 0.025f, glow);
+            } else if ("pink".equals(activeTheme)) {
+                // ECHO: ince, çift yan yüzgeç ve yumuşak ışık halkaları.
+                armorBox(gl, -0.34f, 0.67f, -0.08f, 0.095f, 0.30f, 0.07f, 0.56f, 0.16f, 0.36f);
+                armorBox(gl, 0.34f, 0.67f, -0.08f, 0.095f, 0.30f, 0.07f, 0.56f, 0.16f, 0.36f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.12f, 0.12f, 0.025f, glow);
+            } else if ("white".equals(activeTheme)) {
+                // SENTINEL: yüksek koruyucu omuz kalkanları ve beyaz tepe plakası.
+                armorBox(gl, -0.62f, 0.40f, -0.02f, 0.17f, 0.30f, 0.12f, 0.72f, 0.79f, 0.88f);
+                armorBox(gl, 0.62f, 0.40f, -0.02f, 0.17f, 0.30f, 0.12f, 0.72f, 0.79f, 0.88f);
+                armorBox(gl, 0f, 1.16f, 0f, 0.06f, 0.15f, 0.06f, 0.78f, 0.84f, 0.92f);
+            } else if (shadow) {
+                // WRAITH: gövdenin arkasına açılan uzun gölge pelerini.
+                armorBox(gl, -0.55f, 0.02f, -0.31f, 0.22f, 0.78f, 0.055f, 0.006f, 0.008f, 0.018f);
+                armorBox(gl, 0.55f, 0.02f, -0.31f, 0.22f, 0.78f, 0.055f, 0.006f, 0.008f, 0.018f);
+                armorBox(gl, 0f, 1.13f, -0.02f, 0.10f, 0.14f, 0.09f, 0.012f, 0.016f, 0.032f);
+                glowOrb(gl, 0f, 0.10f, 0.37f, 0.15f, 0.15f, 0.025f, glow);
+            }
+
+            // Hologram tarayıcı çizgisi: gövde boyunca sürekli kayan ışık bandı.
+            float scanY = -1.25f + (float)((elapsed % 2600L) / 2600.0) * 2.45f;
+            glowOrb(gl, 0f, scanY, 0.335f, 0.47f, 0.008f, 0.012f, glow);
+
             // Omuzlardaki küçük metal bağlantı plakaları.
             for (int side = -1; side <= 1; side += 2) {
                 armorBox(gl, side * 0.50f, 0.39f, 0.245f, 0.10f, 0.035f, 0.018f,
@@ -4266,6 +4344,18 @@ public class MainActivity extends Activity implements RecognitionListener {
                 drawLines(gl, points, GL10.GL_LINE_LOOP, 64);
             }
             gl.glPopMatrix();
+            gl.glEnable(GL10.GL_LIGHTING);
+            // Hologram projektöründen yükselen ince veri ışınları.
+            gl.glDisable(GL10.GL_LIGHTING);
+            float[] beams = {
+                -0.72f, -1.53f, 0f, -0.72f, -0.15f, 0f,
+                 0.72f, -1.53f, 0f,  0.72f, -0.15f, 0f,
+                 0f, -1.53f, -0.52f, 0f, -0.15f, -0.52f
+            };
+            gl.glColor4f(((glow >> 16) & 255) / 255f,
+                    ((glow >> 8) & 255) / 255f, (glow & 255) / 255f, 0.28f);
+            gl.glLineWidth(1f);
+            drawLines(gl, beams, GL10.GL_LINES, 6);
             gl.glEnable(GL10.GL_LIGHTING);
         }
 
