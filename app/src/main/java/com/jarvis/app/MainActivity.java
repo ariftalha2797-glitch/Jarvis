@@ -720,29 +720,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // Her renk/karakter için ortak ses profili. Android TTS aynı Türkçe sesi
-    // kullanır; perde ve konuşma hızı karakter hissini değiştirir.
+    // Android'in Türkçe TTS motorunda yapay hecelemeyi azaltmak için
+    // tüm temalarda doğal varsayılan perde ve konuşma hızı kullanılır.
+    // Gerçek karakter sesleri için cihazda ayrı Türkçe TTS sesleri gerekir.
     private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme) {
         if (engine == null) return;
-        float pitch;
-        float rate;
-        switch (theme == null ? "red" : theme) {
-            case "blue":   pitch = 0.86f; rate = 0.96f; break; // JARVIS
-            case "purple": pitch = 1.02f; rate = 0.99f; break; // ORACLE
-            case "green":  pitch = 0.95f; rate = 0.94f; break; // GAIA
-            case "cyan":   pitch = 1.08f; rate = 1.06f; break; // SONIC
-            case "orange": pitch = 0.90f; rate = 1.04f; break; // FORGE
-            case "gold":   pitch = 0.84f; rate = 0.94f; break; // AEGIS
-            case "pink":   pitch = 1.10f; rate = 1.02f; break; // ECHO
-            case "white":  pitch = 0.98f; rate = 0.97f; break; // SENTINEL
-            case "black":  pitch = 0.74f; rate = 0.88f; break; // WRAITH
-            default:       pitch = 0.78f; rate = 0.91f; break; // ULTRON
-        }
         try {
-            engine.setPitch(pitch);
-            engine.setSpeechRate(rate);
+            engine.setPitch(1.0f);
+            engine.setSpeechRate(1.0f);
         } catch (Exception e) {
-            Log.w(TAG, "Karakter ses profili uygulanamadı", e);
+            Log.w(TAG, "Doğal konuşma profili uygulanamadı", e);
         }
     }
 
@@ -1076,7 +1063,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                     r = tts.setLanguage(Locale.getDefault());
                 }
                 tts.setSpeechRate(1.0f);
-                tts.setPitch(0.92f);
+                tts.setPitch(1.0f);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     String savedVoice = prefs.getString("tts_voice", "");
                     if (!savedVoice.isEmpty()) {
@@ -4497,7 +4484,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         public void onInit(int status) {
             if (status == TextToSpeech.SUCCESS) {
                 tts.setLanguage(new Locale("tr", "TR"));
-                tts.setPitch(0.92f);
+                tts.setPitch(1.0f);
+                tts.setSpeechRate(1.0f);
                 ttsReady = true;
                 speak("Nöbet modu etkin, efendim.");
             }
