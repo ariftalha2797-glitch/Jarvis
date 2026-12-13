@@ -778,19 +778,50 @@ public class MainActivity extends Activity implements RecognitionListener {
                     if (!voice.isNetworkConnectionRequired()) offline.add(voice);
                 }
                 List<Voice> usable = offline.isEmpty() ? turkishVoices : offline;
-                String[] themes = {"red", "blue", "purple", "green", "cyan",
-                        "orange", "gold", "pink", "white", "black"};
-                int index = 0;
-                for (int i = 0; i < themes.length; i++) {
-                    if (themes[i].equals(safeTheme)) { index = i; break; }
+
+                // ULTRON (kırmızı) için önce adı açıkça erkek/masculine olan
+                // Türkçe motor sesini seç. Cihazda böyle bir ses yoksa pitch
+                // aşağı çekilerek daha tok bir mekanik profil uygulanır.
+                if ("red".equals(safeTheme)) {
+                    for (Voice voice : usable) {
+                        String n = voice.getName().toLowerCase(Locale.US);
+                        if (n.contains("male") || n.contains("masculine")
+                                || n.contains("erkek") || n.contains("man")) {
+                            chosen = voice;
+                            break;
+                        }
+                    }
                 }
-                chosen = usable.get(index % usable.size());
+                if (chosen == null) {
+                    String[] themes = {"red", "blue", "purple", "green", "cyan",
+                            "orange", "gold", "pink", "white", "black"};
+                    int index = 0;
+                    for (int i = 0; i < themes.length; i++) {
+                        if (themes[i].equals(safeTheme)) { index = i; break; }
+                    }
+                    chosen = usable.get(index % usable.size());
+                }
             }
             if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 engine.setVoice(chosen);
             }
-            engine.setPitch(1.0f);
-            engine.setSpeechRate(1.0f);
+
+            // Renk karakterlerine ayrı ses rengi. Ultron: alçak perdeli,
+            // daha yavaş ve ağır bir sentetik tını.
+            float pitch = 1.0f;
+            float rate = 1.0f;
+            if ("red".equals(safeTheme)) { pitch = 0.68f; rate = 0.90f; }
+            else if ("blue".equals(safeTheme)) { pitch = 1.02f; rate = 1.02f; }
+            else if ("purple".equals(safeTheme)) { pitch = 1.12f; rate = 0.98f; }
+            else if ("green".equals(safeTheme)) { pitch = 1.08f; rate = 1.00f; }
+            else if ("cyan".equals(safeTheme)) { pitch = 1.16f; rate = 1.12f; }
+            else if ("orange".equals(safeTheme)) { pitch = 0.92f; rate = 1.04f; }
+            else if ("gold".equals(safeTheme)) { pitch = 0.88f; rate = 0.96f; }
+            else if ("pink".equals(safeTheme)) { pitch = 1.18f; rate = 1.02f; }
+            else if ("white".equals(safeTheme)) { pitch = 0.96f; rate = 0.98f; }
+            else if ("black".equals(safeTheme)) { pitch = 0.74f; rate = 0.88f; }
+            engine.setPitch(pitch);
+            engine.setSpeechRate(rate);
         } catch (Exception e) {
             Log.w(TAG, "Karakter TTS profili uygulanamadı", e);
             try {
@@ -4058,11 +4089,21 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         private void setMetal(GL10 gl, float r, float g, float b) {
             gl.glEnable(GL10.GL_LIGHTING);
-            mat[0] = r; mat[1] = g; mat[2] = b; mat[3] = 0.62f;
+            // Koyu metal yerine seçili karakter rengini taşıyan yarı saydam
+            // hologram malzemesi. Her zırh parçası aynı spektruma bağlanır.
+            float tr = ((glow >> 16) & 255) / 255f;
+            float tg = ((glow >> 8) & 255) / 255f;
+            float tb = (glow & 255) / 255f;
+            mat[0] = r * 0.28f + tr * 0.72f;
+            mat[1] = g * 0.28f + tg * 0.72f;
+            mat[2] = b * 0.28f + tb * 0.72f;
+            mat[3] = 0.43f;
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_AMBIENT_AND_DIFFUSE, mat, 0);
-            float[] specular = {0.88f, 0.91f, 1f, 1f};
+            float[] specular = {0.82f, 0.92f, 1f, 0.72f};
+            float[] emission = {tr * 0.20f, tg * 0.20f, tb * 0.20f, 0.43f};
             gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_SPECULAR, specular, 0);
-            gl.glMaterialf(GL10.GL_FRONT_AND_BACK, GL10.GL_SHININESS, 72f);
+            gl.glMaterialfv(GL10.GL_FRONT_AND_BACK, GL10.GL_EMISSION, emission, 0);
+            gl.glMaterialf(GL10.GL_FRONT_AND_BACK, GL10.GL_SHININESS, 92f);
         }
 
         private void ellipsoid(GL10 gl, float x, float y, float z,
