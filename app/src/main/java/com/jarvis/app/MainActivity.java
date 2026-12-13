@@ -3889,6 +3889,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         private FloatBuffer sphereVertices;
         private FloatBuffer sphereNormals;
         private int sphereVertexCount;
+        private FloatBuffer cubeVertices;
+        private FloatBuffer cubeNormals;
+        private int cubeVertexCount;
         private final float[] mat = new float[4];
         private int glow = 0xFFFF3448;
         private float pulse = 0f;
@@ -3915,6 +3918,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
             gl.glEnableClientState(GL10.GL_NORMAL_ARRAY);
             buildSphereMesh();
+            buildCubeMesh();
             float[] ambient = {0.24f, 0.27f, 0.34f, 1f};
             float[] diffuse = {0.92f, 0.95f, 1f, 1f};
             float[] position = {-3f, 5f, 7f, 1f};
@@ -3951,6 +3955,49 @@ public class MainActivity extends Activity implements RecognitionListener {
             ByteBuffer nb = ByteBuffer.allocateDirect(p * 4).order(ByteOrder.nativeOrder());
             sphereNormals = nb.asFloatBuffer();
             sphereNormals.put(normals, 0, p).position(0);
+        }
+
+        private void buildCubeMesh() {
+            float[] v = {
+                -1,-1,1,  1,-1,1,  1,1,1,  -1,-1,1,  1,1,1,  -1,1,1,
+                 1,-1,-1, -1,-1,-1, -1,1,-1,  1,-1,-1, -1,1,-1,  1,1,-1,
+                -1,-1,-1, -1,-1,1, -1,1,1, -1,-1,-1, -1,1,1, -1,1,-1,
+                 1,-1,1,  1,-1,-1, 1,1,-1,  1,-1,1,  1,1,-1, 1,1,1,
+                -1,1,1,  1,1,1,  1,1,-1, -1,1,1,  1,1,-1, -1,1,-1,
+                -1,-1,-1, 1,-1,-1, 1,-1,1, -1,-1,-1, 1,-1,1, -1,-1,1
+            };
+            float[] n = new float[v.length];
+            for (int face = 0; face < 6; face++) {
+                float nx = face == 2 ? -1f : face == 3 ? 1f : 0f;
+                float ny = face == 4 ? 1f : face == 5 ? -1f : 0f;
+                float nz = face == 0 ? 1f : face == 1 ? -1f : 0f;
+                for (int i = 0; i < 18; i += 3) {
+                    int p = face * 18 + i;
+                    n[p] = nx; n[p + 1] = ny; n[p + 2] = nz;
+                }
+            }
+            cubeVertexCount = v.length / 3;
+            ByteBuffer vb = ByteBuffer.allocateDirect(v.length * 4).order(ByteOrder.nativeOrder());
+            cubeVertices = vb.asFloatBuffer();
+            cubeVertices.put(v).position(0);
+            ByteBuffer nb = ByteBuffer.allocateDirect(n.length * 4).order(ByteOrder.nativeOrder());
+            cubeNormals = nb.asFloatBuffer();
+            cubeNormals.put(n).position(0);
+        }
+
+        private void armorBox(GL10 gl, float x, float y, float z,
+                              float sx, float sy, float sz,
+                              float r, float g, float b) {
+            gl.glPushMatrix();
+            gl.glTranslatef(x, y, z);
+            gl.glScalef(sx, sy, sz);
+            setMetal(gl, r, g, b);
+            cubeVertices.position(0);
+            cubeNormals.position(0);
+            gl.glVertexPointer(3, GL10.GL_FLOAT, 0, cubeVertices);
+            gl.glNormalPointer(GL10.GL_FLOAT, 0, cubeNormals);
+            gl.glDrawArrays(GL10.GL_TRIANGLES, 0, cubeVertexCount);
+            gl.glPopMatrix();
         }
 
         private int putSphereVertex(float[] vertices, float[] normals, int p,
@@ -4050,107 +4097,153 @@ public class MainActivity extends Activity implements RecognitionListener {
 
         private void drawHero(GL10 gl, long elapsed) {
             boolean shadow = "black".equals(activeTheme);
-            float energy = 0.82f + Math.abs(pulse) * 0.18f;
-            float armorR = shadow ? 0.012f : 0.105f;
-            float armorG = shadow ? 0.018f : 0.135f;
-            float armorB = shadow ? 0.032f : 0.19f;
-            float silver = "gold".equals(activeTheme) ? 0.52f : 0.38f;
-            float limbSwing = (float)Math.sin(elapsed / 390.0) * (state == 1 ? 0.10f : 0.035f);
+            float motion = (float)Math.sin(elapsed / (state == 1 ? 260.0 : 720.0));
+            float armMotion = motion * (state == 1 ? 7.0f : 2.0f);
+            float baseR = shadow ? 0.018f : 0.105f;
+            float baseG = shadow ? 0.022f : 0.145f;
+            float baseB = shadow ? 0.040f : 0.205f;
+            float steelR = shadow ? 0.055f : 0.30f;
+            float steelG = shadow ? 0.065f : 0.36f;
+            float steelB = shadow ? 0.095f : 0.45f;
 
-            // Arkadaki zırh ve pelerin: küp yerine yumuşak, hacimli parçalar.
-            ellipsoid(gl, 0f, 0.02f, -0.27f, 0.48f, 0.88f, 0.16f,
-                    shadow ? 0.008f : 0.025f, 0.035f, 0.065f);
+            // Siluet: katmanlı sert zırh panelleri, belirgin eklemler ve mekanik oranlar.
+            armorBox(gl, 0f, 0.00f, -0.25f, 0.43f, 0.78f, 0.13f,
+                    shadow ? 0.006f : 0.025f, 0.030f, 0.055f);
 
-            // Bacaklar, diz eklemleri ve botlar.
-            ellipsoid(gl, -0.22f, -0.73f, 0f, 0.17f, 0.36f, 0.18f, 0.12f, 0.17f, 0.24f);
-            ellipsoid(gl, 0.22f, -0.73f, 0f, 0.17f, 0.36f, 0.18f, 0.12f, 0.17f, 0.24f);
-            ellipsoid(gl, -0.22f, -1.08f, 0.02f, 0.14f, 0.34f, 0.15f, 0.18f, 0.23f, 0.31f);
-            ellipsoid(gl, 0.22f, -1.08f, 0.02f, 0.14f, 0.34f, 0.15f, 0.18f, 0.23f, 0.31f);
-            ellipsoid(gl, -0.23f, -1.39f, 0.11f, 0.18f, 0.12f, 0.27f, 0.025f, 0.035f, 0.055f);
-            ellipsoid(gl, 0.23f, -1.39f, 0.11f, 0.18f, 0.12f, 0.27f, 0.025f, 0.035f, 0.055f);
-
-            // Gövde: göğüs, karın ve bel katmanları.
-            ellipsoid(gl, 0f, 0.06f, 0f, 0.43f, 0.57f, 0.25f, armorR, armorG, armorB);
-            ellipsoid(gl, 0f, 0.17f, 0.18f, 0.34f, 0.38f, 0.13f,
-                    0.40f, 0.47f, 0.57f);
-            ellipsoid(gl, 0f, -0.30f, 0.02f, 0.29f, 0.19f, 0.22f,
-                    0.075f, 0.10f, 0.16f);
-            ellipsoid(gl, 0f, -0.47f, 0f, 0.34f, 0.17f, 0.22f,
-                    0.12f, 0.16f, 0.22f);
-
-            // Omuzlar ve hareket eden kollar.
-            ellipsoid(gl, -0.48f, 0.42f, 0f, 0.24f, 0.21f, 0.24f, 0.20f, 0.27f, 0.37f);
-            ellipsoid(gl, 0.48f, 0.42f, 0f, 0.24f, 0.21f, 0.24f, 0.20f, 0.27f, 0.37f);
-            gl.glPushMatrix();
-            gl.glTranslatef(-0.58f, 0.17f, 0f);
-            gl.glRotatef(limbSwing * 35f, 1f, 0f, 0f);
-            ellipsoid(gl, 0f, -0.20f, 0f, 0.15f, 0.31f, 0.16f, 0.13f, 0.18f, 0.26f);
-            ellipsoid(gl, 0f, -0.55f, 0.04f, 0.14f, 0.29f, 0.15f, 0.19f, 0.25f, 0.34f);
-            ellipsoid(gl, 0f, -0.83f, 0.08f, 0.13f, 0.14f, 0.13f, 0.25f, 0.31f, 0.40f);
-            gl.glPopMatrix();
-            gl.glPushMatrix();
-            gl.glTranslatef(0.58f, 0.17f, 0f);
-            gl.glRotatef(-limbSwing * 35f, 1f, 0f, 0f);
-            ellipsoid(gl, 0f, -0.20f, 0f, 0.15f, 0.31f, 0.16f, 0.13f, 0.18f, 0.26f);
-            ellipsoid(gl, 0f, -0.55f, 0.04f, 0.14f, 0.29f, 0.15f, 0.19f, 0.25f, 0.34f);
-            ellipsoid(gl, 0f, -0.83f, 0.08f, 0.13f, 0.14f, 0.13f, 0.25f, 0.31f, 0.40f);
-            gl.glPopMatrix();
-
-            // Boyun, biçimli miğfer ve tek parça karartılmış vizör.
-            ellipsoid(gl, 0f, 0.62f, 0f, 0.14f, 0.15f, 0.14f, 0.18f, 0.24f, 0.33f);
-            ellipsoid(gl, 0f, 0.91f, 0f, 0.29f, 0.34f, 0.25f, 0.12f, 0.17f, 0.25f);
-            ellipsoid(gl, 0f, 1.12f, -0.015f, 0.31f, 0.13f, 0.27f,
-                    0.22f, 0.29f, 0.40f);
-            ellipsoid(gl, 0f, 0.91f, 0.213f, 0.235f, 0.095f, 0.055f,
-                    0.008f, 0.015f, 0.026f);
-            glowOrb(gl, -0.105f, 0.925f, 0.263f, 0.045f, 0.018f, 0.016f, glow);
-            glowOrb(gl, 0.105f, 0.925f, 0.263f, 0.045f, 0.018f, 0.016f, glow);
-
-            // Reaktör ve enerji kanalları.
-            glowOrb(gl, 0f, 0.18f, 0.315f, 0.12f, 0.12f, 0.035f, glow);
-            glowOrb(gl, 0f, -0.06f, 0.235f, 0.025f, 0.18f, 0.022f, glow);
-            glowOrb(gl, -0.28f, 0.03f, 0.19f, 0.025f, 0.15f, 0.022f, glow);
-            glowOrb(gl, 0.28f, 0.03f, 0.19f, 0.025f, 0.15f, 0.022f, glow);
-
-            // Renklerin kendine özgü silueti ve imza parçaları.
-            if ("red".equals(activeTheme)) {
-                ellipsoid(gl, -0.23f, 1.22f, 0f, 0.07f, 0.20f, 0.09f, 0.48f, 0.06f, 0.10f);
-                ellipsoid(gl, 0.23f, 1.22f, 0f, 0.07f, 0.20f, 0.09f, 0.48f, 0.06f, 0.10f);
-            } else if ("blue".equals(activeTheme)) {
-                ellipsoid(gl, -0.31f, 0.88f, -0.02f, 0.09f, 0.23f, 0.08f, 0.10f, 0.34f, 0.62f);
-                ellipsoid(gl, 0.31f, 0.88f, -0.02f, 0.09f, 0.23f, 0.08f, 0.10f, 0.34f, 0.62f);
-            } else if ("purple".equals(activeTheme)) {
-                ellipsoid(gl, 0f, 1.30f, -0.01f, 0.10f, 0.24f, 0.10f, 0.32f, 0.12f, 0.55f);
-            } else if ("green".equals(activeTheme)) {
-                ellipsoid(gl, -0.68f, 0.55f, 0f, 0.12f, 0.25f, 0.06f, 0.10f, 0.42f, 0.24f);
-                ellipsoid(gl, 0.68f, 0.55f, 0f, 0.12f, 0.25f, 0.06f, 0.10f, 0.42f, 0.24f);
-            } else if ("cyan".equals(activeTheme)) {
-                ellipsoid(gl, -0.38f, 0.20f, 0f, 0.07f, 0.39f, 0.07f, 0.06f, 0.36f, 0.44f);
-                ellipsoid(gl, 0.38f, 0.20f, 0f, 0.07f, 0.39f, 0.07f, 0.06f, 0.36f, 0.44f);
-            } else if ("orange".equals(activeTheme)) {
-                ellipsoid(gl, -0.52f, 0.48f, 0.03f, 0.25f, 0.10f, 0.25f, 0.55f, 0.22f, 0.06f);
-                ellipsoid(gl, 0.52f, 0.48f, 0.03f, 0.25f, 0.10f, 0.25f, 0.55f, 0.22f, 0.06f);
-            } else if ("gold".equals(activeTheme)) {
-                ellipsoid(gl, 0f, 1.31f, 0f, 0.075f, 0.23f, 0.075f, 0.75f, 0.55f, 0.16f);
-            } else if ("pink".equals(activeTheme)) {
-                ellipsoid(gl, -0.34f, 0.65f, -0.10f, 0.12f, 0.32f, 0.08f, 0.52f, 0.15f, 0.34f);
-                ellipsoid(gl, 0.34f, 0.65f, -0.10f, 0.12f, 0.32f, 0.08f, 0.52f, 0.15f, 0.34f);
-            } else if ("white".equals(activeTheme)) {
-                ellipsoid(gl, -0.43f, 0.04f, -0.10f, 0.09f, 0.62f, 0.08f, 0.64f, 0.70f, 0.78f);
-                ellipsoid(gl, 0.43f, 0.04f, -0.10f, 0.09f, 0.62f, 0.08f, 0.64f, 0.70f, 0.78f);
-            } else if (shadow) {
-                ellipsoid(gl, -0.55f, 0.06f, -0.28f, 0.22f, 0.82f, 0.07f, 0.004f, 0.006f, 0.014f);
-                ellipsoid(gl, 0.55f, 0.06f, -0.28f, 0.22f, 0.82f, 0.07f, 0.004f, 0.006f, 0.014f);
-                glowOrb(gl, 0f, 0.18f, 0.35f, 0.17f, 0.17f, 0.025f, glow);
+            // Bacaklar: kalça, ayrı uyluk plakaları, diz kapakları, baldır ve bot.
+            for (int side = -1; side <= 1; side += 2) {
+                float x = side * 0.225f;
+                ellipsoid(gl, x, -0.52f, 0f, 0.15f, 0.17f, 0.15f, 0.12f, 0.16f, 0.23f);
+                armorBox(gl, x, -0.76f, 0.015f, 0.175f, 0.27f, 0.19f,
+                        baseR * 1.5f, baseG * 1.5f, baseB * 1.5f);
+                armorBox(gl, x, -0.70f, 0.18f, 0.125f, 0.15f, 0.045f,
+                        steelR, steelG, steelB);
+                ellipsoid(gl, x, -1.00f, 0.025f, 0.13f, 0.12f, 0.14f, 0.055f, 0.075f, 0.11f);
+                armorBox(gl, x, -1.22f, 0.035f, 0.145f, 0.25f, 0.16f,
+                        steelR * 0.72f, steelG * 0.72f, steelB * 0.72f);
+                armorBox(gl, x, -1.42f, 0.115f, 0.19f, 0.105f, 0.29f,
+                        0.025f, 0.035f, 0.055f);
+                armorBox(gl, x, -1.35f, 0.31f, 0.13f, 0.035f, 0.025f,
+                        ((glow >> 16) & 255) / 255f,
+                        ((glow >> 8) & 255) / 255f, (glow & 255) / 255f);
             }
 
-            // Altın/metal omuz vurguları tüm temalarda ortak imza detaylarıdır.
-            ellipsoid(gl, -0.50f, 0.43f, 0.19f, 0.13f, 0.055f, 0.045f,
-                    silver, silver * 0.78f, silver * 0.48f);
-            ellipsoid(gl, 0.50f, 0.43f, 0.19f, 0.13f, 0.055f, 0.045f,
-                    silver, silver * 0.78f, silver * 0.48f);
-            glowOrb(gl, 0f, 0.18f, 0.355f, 0.13f, 0.13f, 0.02f, glow);
-            if (energy > 1f) gl.glFlush();
+            // Bel ve gövde: ayrı göğüs plakaları, karın segmentleri ve yan zırh.
+            armorBox(gl, 0f, -0.43f, 0.015f, 0.32f, 0.18f, 0.23f,
+                    0.045f, 0.060f, 0.095f);
+            armorBox(gl, 0f, -0.20f, 0.015f, 0.36f, 0.16f, 0.245f,
+                    steelR * 0.72f, steelG * 0.72f, steelB * 0.72f);
+            armorBox(gl, 0f, 0.075f, 0.015f, 0.43f, 0.39f, 0.25f,
+                    baseR, baseG, baseB);
+            armorBox(gl, 0f, 0.265f, 0.12f, 0.35f, 0.19f, 0.17f,
+                    steelR, steelG, steelB);
+            armorBox(gl, 0f, 0.045f, 0.275f, 0.265f, 0.115f, 0.035f,
+                    0.025f, 0.035f, 0.055f);
+            armorBox(gl, 0f, -0.115f, 0.255f, 0.22f, 0.045f, 0.035f,
+                    steelR * 0.65f, steelG * 0.65f, steelB * 0.65f);
+            for (int i = 0; i < 3; i++) {
+                armorBox(gl, 0f, -0.19f - i * 0.09f, 0.255f,
+                        0.16f - i * 0.018f, 0.025f, 0.025f,
+                        0.12f, 0.16f, 0.22f);
+            }
+            armorBox(gl, -0.355f, 0.03f, 0.015f, 0.075f, 0.27f, 0.19f,
+                    baseR * 1.25f, baseG * 1.25f, baseB * 1.25f);
+            armorBox(gl, 0.355f, 0.03f, 0.015f, 0.075f, 0.27f, 0.19f,
+                    baseR * 1.25f, baseG * 1.25f, baseB * 1.25f);
+
+            // Omuzlar ve kollar: hareketli, çok parçalı mekanik uzuvlar.
+            for (int side = -1; side <= 1; side += 2) {
+                float x = side * 0.50f;
+                ellipsoid(gl, x, 0.36f, 0f, 0.18f, 0.19f, 0.18f, 0.07f, 0.09f, 0.14f);
+                armorBox(gl, x, 0.40f, 0.015f, 0.235f, 0.18f, 0.22f,
+                        steelR, steelG, steelB);
+                armorBox(gl, x, 0.42f, 0.205f, 0.17f, 0.055f, 0.035f,
+                        baseR * 1.8f, baseG * 1.8f, baseB * 1.8f);
+                gl.glPushMatrix();
+                gl.glTranslatef(x, 0.19f, 0f);
+                gl.glRotatef(side * armMotion, 1f, 0f, 0f);
+                ellipsoid(gl, 0f, -0.08f, 0f, 0.115f, 0.13f, 0.12f,
+                        0.055f, 0.075f, 0.11f);
+                armorBox(gl, 0f, -0.27f, 0f, 0.135f, 0.22f, 0.145f,
+                        baseR * 1.45f, baseG * 1.45f, baseB * 1.45f);
+                armorBox(gl, 0f, -0.27f, 0.14f, 0.095f, 0.13f, 0.025f,
+                        steelR * 0.8f, steelG * 0.8f, steelB * 0.8f);
+                ellipsoid(gl, 0f, -0.51f, 0.01f, 0.105f, 0.095f, 0.11f,
+                        0.07f, 0.09f, 0.13f);
+                armorBox(gl, 0f, -0.70f, 0.015f, 0.12f, 0.20f, 0.13f,
+                        steelR * 0.82f, steelG * 0.82f, steelB * 0.82f);
+                armorBox(gl, 0f, -0.88f, 0.055f, 0.115f, 0.09f, 0.13f,
+                        0.035f, 0.045f, 0.065f);
+                gl.glPopMatrix();
+            }
+
+            // Boyun ve keskin hatlı miğfer.
+            armorBox(gl, 0f, 0.53f, 0f, 0.13f, 0.12f, 0.13f,
+                    0.08f, 0.11f, 0.16f);
+            armorBox(gl, 0f, 0.82f, 0f, 0.275f, 0.29f, 0.235f,
+                    baseR * 1.45f, baseG * 1.45f, baseB * 1.45f);
+            armorBox(gl, 0f, 1.055f, 0.015f, 0.30f, 0.095f, 0.255f,
+                    steelR, steelG, steelB);
+            armorBox(gl, 0f, 0.80f, 0.226f, 0.225f, 0.115f, 0.045f,
+                    0.004f, 0.009f, 0.018f);
+            armorBox(gl, 0f, 0.66f, 0.17f, 0.17f, 0.045f, 0.045f,
+                    0.035f, 0.045f, 0.065f);
+            glowOrb(gl, -0.105f, 0.82f, 0.277f, 0.055f, 0.018f, 0.018f, glow);
+            glowOrb(gl, 0.105f, 0.82f, 0.277f, 0.055f, 0.018f, 0.018f, glow);
+            glowOrb(gl, 0f, 0.99f, 0.24f, 0.10f, 0.018f, 0.02f, glow);
+
+            // Göğüs reaktörü ve ince ışık kanalları.
+            glowOrb(gl, 0f, 0.10f, 0.326f, 0.105f, 0.105f, 0.026f, glow);
+            glowOrb(gl, 0f, -0.12f, 0.292f, 0.018f, 0.12f, 0.016f, glow);
+            glowOrb(gl, -0.25f, 0.08f, 0.255f, 0.018f, 0.12f, 0.016f, glow);
+            glowOrb(gl, 0.25f, 0.08f, 0.255f, 0.018f, 0.12f, 0.016f, glow);
+
+            // Her karaktere farklı bir başlık/omuz silueti.
+            if ("red".equals(activeTheme)) {
+                armorBox(gl, -0.22f, 1.19f, -0.015f, 0.075f, 0.19f, 0.09f, 0.55f, 0.035f, 0.075f);
+                armorBox(gl, 0.22f, 1.19f, -0.015f, 0.075f, 0.19f, 0.09f, 0.55f, 0.035f, 0.075f);
+                armorBox(gl, 0f, 1.16f, 0.02f, 0.11f, 0.10f, 0.12f, 0.42f, 0.025f, 0.055f);
+            } else if ("blue".equals(activeTheme)) {
+                armorBox(gl, -0.36f, 0.43f, -0.015f, 0.08f, 0.31f, 0.10f, 0.07f, 0.28f, 0.55f);
+                armorBox(gl, 0.36f, 0.43f, -0.015f, 0.08f, 0.31f, 0.10f, 0.07f, 0.28f, 0.55f);
+                armorBox(gl, 0f, 1.13f, 0f, 0.045f, 0.17f, 0.05f, 0.08f, 0.40f, 0.68f);
+            } else if ("purple".equals(activeTheme)) {
+                armorBox(gl, 0f, 1.20f, -0.02f, 0.09f, 0.20f, 0.09f, 0.30f, 0.08f, 0.52f);
+                armorBox(gl, -0.30f, 0.40f, 0f, 0.06f, 0.22f, 0.08f, 0.25f, 0.08f, 0.40f);
+                armorBox(gl, 0.30f, 0.40f, 0f, 0.06f, 0.22f, 0.08f, 0.25f, 0.08f, 0.40f);
+            } else if ("green".equals(activeTheme)) {
+                armorBox(gl, -0.66f, 0.48f, -0.03f, 0.10f, 0.27f, 0.06f, 0.06f, 0.30f, 0.16f);
+                armorBox(gl, 0.66f, 0.48f, -0.03f, 0.10f, 0.27f, 0.06f, 0.06f, 0.30f, 0.16f);
+                armorBox(gl, 0f, 1.13f, 0f, 0.08f, 0.12f, 0.07f, 0.08f, 0.36f, 0.20f);
+            } else if ("cyan".equals(activeTheme)) {
+                armorBox(gl, -0.40f, 0.18f, -0.02f, 0.055f, 0.39f, 0.07f, 0.035f, 0.27f, 0.34f);
+                armorBox(gl, 0.40f, 0.18f, -0.02f, 0.055f, 0.39f, 0.07f, 0.035f, 0.27f, 0.34f);
+            } else if ("orange".equals(activeTheme)) {
+                armorBox(gl, -0.53f, 0.42f, 0.04f, 0.24f, 0.075f, 0.20f, 0.48f, 0.19f, 0.035f);
+                armorBox(gl, 0.53f, 0.42f, 0.04f, 0.24f, 0.075f, 0.20f, 0.48f, 0.19f, 0.035f);
+            } else if ("gold".equals(activeTheme)) {
+                armorBox(gl, 0f, 1.20f, -0.02f, 0.09f, 0.19f, 0.09f, 0.72f, 0.48f, 0.10f);
+                armorBox(gl, -0.45f, 0.40f, 0.02f, 0.10f, 0.16f, 0.10f, 0.62f, 0.43f, 0.10f);
+                armorBox(gl, 0.45f, 0.40f, 0.02f, 0.10f, 0.16f, 0.10f, 0.62f, 0.43f, 0.10f);
+            } else if ("pink".equals(activeTheme)) {
+                armorBox(gl, -0.33f, 0.63f, -0.10f, 0.10f, 0.30f, 0.06f, 0.45f, 0.10f, 0.27f);
+                armorBox(gl, 0.33f, 0.63f, -0.10f, 0.10f, 0.30f, 0.06f, 0.45f, 0.10f, 0.27f);
+                armorBox(gl, 0f, 1.12f, 0f, 0.07f, 0.13f, 0.06f, 0.50f, 0.12f, 0.30f);
+            } else if ("white".equals(activeTheme)) {
+                armorBox(gl, -0.40f, 0.02f, -0.10f, 0.07f, 0.60f, 0.07f, 0.62f, 0.69f, 0.78f);
+                armorBox(gl, 0.40f, 0.02f, -0.10f, 0.07f, 0.60f, 0.07f, 0.62f, 0.69f, 0.78f);
+                armorBox(gl, 0f, 1.13f, 0f, 0.06f, 0.13f, 0.06f, 0.72f, 0.78f, 0.86f);
+            } else if (shadow) {
+                armorBox(gl, -0.48f, 0.02f, -0.24f, 0.18f, 0.76f, 0.045f, 0.004f, 0.006f, 0.014f);
+                armorBox(gl, 0.48f, 0.02f, -0.24f, 0.18f, 0.76f, 0.045f, 0.004f, 0.006f, 0.014f);
+                glowOrb(gl, 0f, 0.10f, 0.36f, 0.15f, 0.15f, 0.025f, glow);
+            }
+
+            // Omuzlardaki küçük metal bağlantı plakaları.
+            for (int side = -1; side <= 1; side += 2) {
+                armorBox(gl, side * 0.50f, 0.39f, 0.245f, 0.10f, 0.035f, 0.018f,
+                        0.58f, 0.64f, 0.72f);
+            }
         }
 
         private void drawPlatform(GL10 gl, long elapsed) {
