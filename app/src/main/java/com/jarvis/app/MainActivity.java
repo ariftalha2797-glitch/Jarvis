@@ -942,8 +942,6 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
                 tts.setSpeechRate(1.0f);
                 tts.setPitch(0.92f);
-                ttsReady = true;
-                applyThemeVoiceProfile();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     String savedVoice = prefs.getString("tts_voice", "");
                     if (!savedVoice.isEmpty()) {
@@ -955,6 +953,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                     }
                 }
                 ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED);
+                applyThemeVoiceProfile();
 
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
