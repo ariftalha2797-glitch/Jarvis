@@ -226,6 +226,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        if (reactor != null) reactor.onResume();
         JarvisService.setActivityVisible(true);
         // Uyandırma sözcüğü özelliği kaldırıldı; mikrofon yalnızca kullanıcı başlatınca açılır.
     }
@@ -233,6 +234,7 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     protected void onStop() {
         super.onStop();
+        if (reactor != null) reactor.onPause();
         activityResumed = false;
         stopListening();
         JarvisService.setActivityVisible(false);
