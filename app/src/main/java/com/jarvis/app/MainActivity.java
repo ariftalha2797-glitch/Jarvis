@@ -341,20 +341,24 @@ public class MainActivity extends Activity implements RecognitionListener {
         stage.addView(reactor, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        FrameLayout.LayoutParams cardTopLeft = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.TOP | Gravity.LEFT);
-        cardTopLeft.topMargin = dp(34);
+        FrameLayout.LayoutParams cardTopLeft = new FrameLayout.LayoutParams(dp(94), dp(54), Gravity.TOP | Gravity.LEFT);
+        cardTopLeft.topMargin = dp(14);
+        cardTopLeft.leftMargin = dp(2);
         stage.addView(createDashboardCard("▦", "TAKVİM", "Etkinliklerini aç", () -> openDashboardApp("calendar")), cardTopLeft);
 
-        FrameLayout.LayoutParams cardTopRight = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.TOP | Gravity.RIGHT);
-        cardTopRight.topMargin = dp(62);
+        FrameLayout.LayoutParams cardTopRight = new FrameLayout.LayoutParams(dp(94), dp(54), Gravity.TOP | Gravity.RIGHT);
+        cardTopRight.topMargin = dp(14);
+        cardTopRight.rightMargin = dp(2);
         stage.addView(createDashboardCard("☼", "HAVA", "Hava durumunu sor", () -> submit("Hava durumunu söyle")), cardTopRight);
 
-        FrameLayout.LayoutParams cardBottomLeft = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.BOTTOM | Gravity.LEFT);
-        cardBottomLeft.bottomMargin = dp(36);
+        FrameLayout.LayoutParams cardBottomLeft = new FrameLayout.LayoutParams(dp(94), dp(54), Gravity.BOTTOM | Gravity.LEFT);
+        cardBottomLeft.bottomMargin = dp(14);
+        cardBottomLeft.leftMargin = dp(2);
         stage.addView(createDashboardCard("⌖", "HARİTA", "Haritaları aç", () -> openDashboardApp("maps")), cardBottomLeft);
 
-        FrameLayout.LayoutParams cardBottomRight = new FrameLayout.LayoutParams(dp(112), dp(66), Gravity.BOTTOM | Gravity.RIGHT);
-        cardBottomRight.bottomMargin = dp(36);
+        FrameLayout.LayoutParams cardBottomRight = new FrameLayout.LayoutParams(dp(94), dp(54), Gravity.BOTTOM | Gravity.RIGHT);
+        cardBottomRight.bottomMargin = dp(14);
+        cardBottomRight.rightMargin = dp(2);
         stage.addView(createDashboardCard("◈", "JARVIS", "Komut ver", this::showTextCommandDialog), cardBottomRight);
 
         // Sohbet geçmişi: kullanıcı ve JARVIS baloncukları.
@@ -428,7 +432,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         // Sol Kart: AYARLAR
         LinearLayout settingsCard = createHudActionCard("⚙", "AYARLAR");
         settingsCard.setOnClickListener(v -> showSettings());
-        controls.addView(settingsCard, new LinearLayout.LayoutParams(0, dp(76), 1f));
+        controls.addView(settingsCard, new LinearLayout.LayoutParams(0, dp(62), 1f));
 
         // Orta Buton: Parlayan Kırmızı Mikrofon Halkası
         LinearLayout micRing = new LinearLayout(this);
@@ -447,9 +451,9 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (listening) stopListening();
             else startListening();
         });
-        micRing.addView(micButton, new LinearLayout.LayoutParams(dp(68), dp(68)));
+        micRing.addView(micButton, new LinearLayout.LayoutParams(dp(54), dp(54)));
 
-        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(dp(84), dp(84));
+        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(dp(68), dp(68));
         micParams.leftMargin = dp(12);
         micParams.rightMargin = dp(12);
         controls.addView(micRing, micParams);
@@ -476,7 +480,7 @@ public class MainActivity extends Activity implements RecognitionListener {
             setState(0);
             if (subText != null) subText.setText("Efendim, emrinizdeyim.\nMikrofona dokunun ya da yazın.");
         });
-        controls.addView(stopCard, new LinearLayout.LayoutParams(0, dp(76), 1f));
+        controls.addView(stopCard, new LinearLayout.LayoutParams(0, dp(62), 1f));
 
         root.addView(controls, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -510,9 +514,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(8), dp(6), dp(6), dp(6));
-        card.setBackground(hudFrameBg(withAlpha(C_CARD, 0xE8), C_RED, 11));
-        card.setElevation(dp(5));
+        card.setPadding(dp(6), dp(3), dp(5), dp(3));
+        card.setBackground(hudFrameBg(withAlpha(C_CARD, 0x72), C_RED, 11));
+        card.setElevation(dp(2));
         card.setOnClickListener(v -> {
             if (action != null) action.run();
         });
@@ -523,13 +527,13 @@ public class MainActivity extends Activity implements RecognitionListener {
         TextView symbol = new TextView(this);
         symbol.setText(icon);
         symbol.setTextColor(C_RED_SOFT);
-        symbol.setTextSize(17);
+        symbol.setTextSize(14);
         symbol.setGravity(Gravity.CENTER);
-        top.addView(symbol, new LinearLayout.LayoutParams(dp(23), dp(23)));
+        top.addView(symbol, new LinearLayout.LayoutParams(dp(19), dp(19)));
         TextView heading = new TextView(this);
         heading.setText(title);
         heading.setTextColor(C_TEXT);
-        heading.setTextSize(10);
+        heading.setTextSize(9);
         heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         heading.setPadding(dp(4), 0, 0, 0);
         top.addView(heading);
@@ -538,8 +542,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         TextView detail = new TextView(this);
         detail.setText(subtitle);
         detail.setTextColor(C_MUTED);
-        detail.setTextSize(9);
-        detail.setMaxLines(2);
+        detail.setTextSize(8);
+        detail.setMaxLines(1);
         detail.setPadding(dp(2), dp(3), 0, 0);
         card.addView(detail);
         return card;
@@ -565,20 +569,20 @@ public class MainActivity extends Activity implements RecognitionListener {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setBackground(hudFrameBg(withAlpha(C_RED, 0x26), C_RED, 12));
+        card.setBackground(hudFrameBg(withAlpha(C_RED, 0x18), C_RED, 12));
         card.setPadding(dp(8), dp(8), dp(8), dp(8));
 
         TextView iconView = new TextView(this);
         iconView.setText(icon);
         iconView.setTextColor(C_RED_SOFT);
-        iconView.setTextSize(22);
+        iconView.setTextSize(19);
         iconView.setGravity(Gravity.CENTER);
         card.addView(iconView);
 
         TextView labelView = new TextView(this);
         labelView.setText(label);
         labelView.setTextColor(C_TEXT);
-        labelView.setTextSize(12);
+        labelView.setTextSize(10);
         labelView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         labelView.setLetterSpacing(0.08f);
         labelView.setGravity(Gravity.CENTER);
