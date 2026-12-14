@@ -742,9 +742,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // Her karakterin rengine göre ses cinsiyeti ve konuşma karakteri.
-    // Android TTS her cihazda aynı ses paketlerini sunmadığı için önce
-    // isimden cinsiyet eşleşmesi aranır; bulunamazsa perde profili uygulanır.
+    // JARVIS ve ULTRON için ayrı Türkçe TTS profilleri.
+    // Filmdeki oyuncu seslerinin birebir kopyası değildir; cihazdaki mevcut
+    // Türkçe sesleri kullanır ve karaktere göre perde/hız ayarı uygular.
     private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme,
                                                     SharedPreferences settings) {
         if (engine == null) return;
@@ -777,12 +777,11 @@ public class MainActivity extends Activity implements RecognitionListener {
                 return a.getName().compareToIgnoreCase(b.getName());
             });
 
-            String gender = female ? "female" : "male";
-            String savedName = settings == null ? "" :
-                    settings.getString("tts_voice_" + key, "");
+            String savedName = settings == null ? ""
+                    : settings.getString("tts_voice_" + key, "");
             Voice chosen = null;
 
-            // Önce karaktere özel kayıtlı sesin cinsiyetini doğrula.
+            // Karakter için daha önce seçilmiş ses varsa önce onu dene.
             if (!savedName.isEmpty()) {
                 for (Voice voice : voices) {
                     if (savedName.equals(voice.getName())
@@ -793,7 +792,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             }
 
-            // Sonra cihazdaki Türkçe kadın/erkek ses paketini bul.
+            // Cihazda cinsiyeti isimden anlaşılabilen uygun Türkçe sesi seç.
             if (chosen == null) {
                 for (Voice voice : voices) {
                     if (isVoiceGender(voice, female)) {
@@ -803,25 +802,26 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             }
 
-            // Cihazda yalnızca tek cinsiyette Türkçe ses varsa onu kullan;
-            // perde ayarıyla karakterin ses karakterini ayır.
-            if (chosen == null && !voices.isEmpty()) chosen = voices.get(0);
+            // Ses motoru cinsiyet etiketi vermiyorsa cihazın varsayılan Türkçe
+            // sesini koru; karakter ayrımını aşağıdaki profil ayarları yapar.
             if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 engine.setVoice(chosen);
             }
 
-            float pitch = female ? 1.16f : 0.92f;
+            float pitch = 1.0f;
             float rate = 1.0f;
-            if ("red".equals(key)) { pitch = 0.76f; rate = 0.88f; }       // ULTRON
-            else if ("blue".equals(key)) { pitch = 0.94f; rate = 0.98f; } // JARVIS
-            else if ("green".equals(key)) { pitch = 0.98f; rate = 0.98f; } // VISION
-            else if ("purple".equals(key)) { pitch = 1.18f; rate = 0.98f; } // WANDA
-            else if ("cyan".equals(key)) { pitch = 1.14f; rate = 1.04f; } // FRIDAY
-            else if ("pink".equals(key)) { pitch = 1.20f; rate = 1.00f; }
+            if ("red".equals(key)) {             // ULTRON: daha pes ve ağır
+                pitch = 0.76f; rate = 0.90f;
+            } else if ("blue".equals(key)) {     // JARVIS: tok, sakin ve net
+                pitch = 0.94f; rate = 0.98f;
+            } else if ("green".equals(key)) { pitch = 0.98f; rate = 0.98f; }
+            else if ("purple".equals(key)) { pitch = 1.12f; rate = 0.98f; }
+            else if ("cyan".equals(key)) { pitch = 1.10f; rate = 1.02f; }
+            else if ("pink".equals(key)) { pitch = 1.14f; rate = 1.00f; }
             else if ("orange".equals(key)) { pitch = 0.98f; rate = 1.02f; }
             else if ("gold".equals(key)) { pitch = 0.90f; rate = 0.96f; }
-            else if ("white".equals(key)) { pitch = 1.08f; rate = 0.98f; }
-            else if ("black".equals(key)) { pitch = 0.80f; rate = 0.88f; } // SHADOW
+            else if ("white".equals(key)) { pitch = 1.04f; rate = 0.98f; }
+            else if ("black".equals(key)) { pitch = 0.80f; rate = 0.90f; }
 
             engine.setPitch(pitch);
             engine.setSpeechRate(rate);
@@ -836,14 +836,26 @@ public class MainActivity extends Activity implements RecognitionListener {
 
     private static boolean isVoiceGender(Voice voice, boolean female) {
         if (voice == null || voice.getName() == null) return false;
-        String name = voice.getName().toLowerCase(Locale.US);
-        if (female) {
-            return name.contains("female") || name.contains("feminine")
-                    || name.contains("woman") || name.contains("girl")
-                    || name.contains("kadın") || name.contains("kadin");
+        String[] tokens = voice.getName().toLowerCase(Locale.ROOT)
+                .split("[^a-z0-9ğüşöçı]+");
+        boolean femaleTag = false;
+        boolean maleTag = false;
+        for (String token : tokens) {
+            if ("female".equals(token) || "feminine".equals(token)
+                    || "woman".equals(token) || "girl".equals(token)
+                    || "kadın".equals(token) || "kadin".equals(token)) {
+                femaleTag = true;
+            }
+            if ("male".equals(token) || "masculine".equals(token)
+                    || "man".equals(token) || "boy".equals(token)
+                    || "erkek".equals(token)) {
+                maleTag = true;
+            }
         }
-        return name.contains("male") || name.contains("masculine")
-                || name.contains("man") || name.contains("erkek");
+        // "female" kelimesinin içinde "male" geçtiği için yanlış erkek
+        // eşleşmesini önle: önce kadın etiketi kontrol edilir.
+        if (female) return femaleTag;
+        return maleTag && !femaleTag;
     }
 
     private void applyThemeVoiceProfile() {
