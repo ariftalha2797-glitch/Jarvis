@@ -738,13 +738,16 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // Her renk için ayrı Türkçe ses tercihi saklanır. Telefonda tek Türkçe ses
-    // varsa Android'in sınırı nedeniyle gerçek ses karakteri farklılaştırılamaz.
+    // JARVIS ve ULTRON için aynı kaliteli Türkçe erkek sesini temel al;
+    // karakter farkını perde ve konuşma hızıyla oluştur. Kullanıcının elle
+    // seçtiği ses varsa ona öncelik ver.
     private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme,
                                                     SharedPreferences settings) {
         if (engine == null) return;
         try {
+            String safeTheme = theme == null ? "red" : theme;
             List<Voice> turkishVoices = new ArrayList<>();
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 Set<Voice> allVoices = engine.getVoices();
                 if (allVoices != null) {
@@ -756,13 +759,24 @@ public class MainActivity extends Activity implements RecognitionListener {
                     }
                 }
             }
-            java.util.Collections.sort(turkishVoices,
-                    (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
 
-            String safeTheme = theme == null ? "red" : theme;
+            // Önce çevrimdışı, yüksek kaliteli ve düşük gecikmeli sesleri sırala.
+            java.util.Collections.sort(turkishVoices, (a, b) -> {
+                if (a.isNetworkConnectionRequired() != b.isNetworkConnectionRequired()) {
+                    return a.isNetworkConnectionRequired() ? 1 : -1;
+                }
+                int quality = Integer.compare(b.getQuality(), a.getQuality());
+                if (quality != 0) return quality;
+                int latency = Integer.compare(a.getLatency(), b.getLatency());
+                if (latency != 0) return latency;
+                return a.getName().compareToIgnoreCase(b.getName());
+            });
+
             String savedName = settings == null ? "" :
                     settings.getString("tts_voice_" + safeTheme, "");
             Voice chosen = null;
+
+            // Karakter için kullanıcı tarafından seçilmiş ses, otomatik seçimden üstündür.
             if (!savedName.isEmpty()) {
                 for (Voice voice : turkishVoices) {
                     if (savedName.equals(voice.getName())) {
@@ -773,53 +787,41 @@ public class MainActivity extends Activity implements RecognitionListener {
             }
 
             if (chosen == null && !turkishVoices.isEmpty()) {
-                List<Voice> offline = new ArrayList<>();
-                for (Voice voice : turkishVoices) {
-                    if (!voice.isNetworkConnectionRequired()) offline.add(voice);
-                }
-                List<Voice> usable = offline.isEmpty() ? turkishVoices : offline;
-
-                // ULTRON (kırmızı) için önce adı açıkça erkek/masculine olan
-                // Türkçe motor sesini seç. Cihazda böyle bir ses yoksa pitch
-                // aşağı çekilerek daha tok bir mekanik profil uygulanır.
-                if ("red".equals(safeTheme)) {
-                    for (Voice voice : usable) {
-                        String n = voice.getName().toLowerCase(Locale.US);
-                        if (n.contains("male") || n.contains("masculine")
-                                || n.contains("erkek") || n.contains("man")) {
+                // Android ses adlarında cinsiyet bilgisi varsa JARVIS ve ULTRON
+                // için erkek sesi tercih et. Böyle bir ses yoksa en iyi Türkçe
+                // motor sesini kullan; rastgele başka karakter sesi seçme.
+                if ("red".equals(safeTheme) || "blue".equals(safeTheme)) {
+                    for (Voice voice : turkishVoices) {
+                        String name = voice.getName().toLowerCase(Locale.US);
+                        if (name.contains("male") || name.contains("masculine")
+                                || name.contains("erkek") || name.contains("man")) {
                             chosen = voice;
                             break;
                         }
                     }
                 }
-                if (chosen == null) {
-                    String[] themes = {"red", "blue", "purple", "green", "cyan",
-                            "orange", "gold", "pink", "white", "black"};
-                    int index = 0;
-                    for (int i = 0; i < themes.length; i++) {
-                        if (themes[i].equals(safeTheme)) { index = i; break; }
-                    }
-                    chosen = usable.get(index % usable.size());
-                }
+                if (chosen == null) chosen = turkishVoices.get(0);
             }
+
             if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 engine.setVoice(chosen);
             }
 
-            // Renk karakterlerine ayrı ses rengi. Ultron: alçak perdeli,
-            // daha yavaş ve ağır bir sentetik tını.
+            // ULTRON: belirgin biçimde tok, yavaş ve kontrollü.
+            // JARVIS: dengeli, olgun, sakin ve net.
             float pitch = 1.0f;
             float rate = 1.0f;
-            if ("red".equals(safeTheme)) { pitch = 0.68f; rate = 0.90f; }
-            else if ("blue".equals(safeTheme)) { pitch = 1.02f; rate = 1.02f; }
-            else if ("purple".equals(safeTheme)) { pitch = 1.12f; rate = 0.98f; }
-            else if ("green".equals(safeTheme)) { pitch = 1.08f; rate = 1.00f; }
-            else if ("cyan".equals(safeTheme)) { pitch = 1.16f; rate = 1.12f; }
-            else if ("orange".equals(safeTheme)) { pitch = 0.92f; rate = 1.04f; }
-            else if ("gold".equals(safeTheme)) { pitch = 0.88f; rate = 0.96f; }
-            else if ("pink".equals(safeTheme)) { pitch = 1.18f; rate = 1.02f; }
+            if ("red".equals(safeTheme)) { pitch = 0.78f; rate = 0.88f; }
+            else if ("blue".equals(safeTheme)) { pitch = 0.94f; rate = 0.98f; }
+            else if ("purple".equals(safeTheme)) { pitch = 1.08f; rate = 0.98f; }
+            else if ("green".equals(safeTheme)) { pitch = 1.04f; rate = 1.00f; }
+            else if ("cyan".equals(safeTheme)) { pitch = 1.10f; rate = 1.08f; }
+            else if ("orange".equals(safeTheme)) { pitch = 0.96f; rate = 1.02f; }
+            else if ("gold".equals(safeTheme)) { pitch = 0.90f; rate = 0.96f; }
+            else if ("pink".equals(safeTheme)) { pitch = 1.12f; rate = 1.00f; }
             else if ("white".equals(safeTheme)) { pitch = 0.96f; rate = 0.98f; }
-            else if ("black".equals(safeTheme)) { pitch = 0.74f; rate = 0.88f; }
+            else if ("black".equals(safeTheme)) { pitch = 0.82f; rate = 0.88f; }
+
             engine.setPitch(pitch);
             engine.setSpeechRate(rate);
         } catch (Exception e) {
