@@ -36,6 +36,7 @@ import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -81,6 +82,8 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -170,6 +173,9 @@ public class MainActivity extends Activity implements RecognitionListener {
     private ReactorView reactor;
 
     private TextToSpeech tts;
+    private MediaPlayer cloudTtsPlayer;
+    private File cloudTtsFile;
+    private final AtomicInteger speechGeneration = new AtomicInteger(0);
     private boolean ttsReady = false;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -251,6 +257,8 @@ public class MainActivity extends Activity implements RecognitionListener {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        speechGeneration.incrementAndGet();
+        releaseCloudTtsPlayer();
         aiGeneration.incrementAndGet();
         main.removeCallbacksAndMessages(null);
         releaseRecognizer();
@@ -1315,21 +1323,52 @@ public class MainActivity extends Activity implements RecognitionListener {
     private void speak(String text) {
         if (destroyed || text == null) return;
         if (subText != null) subText.setText(text);
-
         releaseRecognizer();
         listening = false;
 
         if (ttsFallbackRunnable != null) {
             main.removeCallbacks(ttsFallbackRunnable);
+            ttsFallbackRunnable = null;
         }
 
-        if (!voiceOn || !ttsReady || tts == null) {
+        final int generation = speechGeneration.incrementAndGet();
+        releaseCloudTtsPlayer();
+
+        if (!voiceOn) {
             speakingNow = false;
             abandonTtsAudioFocus();
             onSpeechFinished();
             return;
         }
 
+        String proxyUrl = BuildConfig.AZURE_TTS_PROXY_URL == null
+                ? "" : BuildConfig.AZURE_TTS_PROXY_URL.trim();
+        String spokenText = prepareSpeechText(text);
+        if (spokenText.isEmpty()) {
+            speakingNow = false;
+            abandonTtsAudioFocus();
+            onSpeechFinished();
+            return;
+        }
+
+        if (!proxyUrl.isEmpty()) {
+            requestTtsAudioFocus();
+            speakingNow = true;
+            setState(3);
+            requestCloudTts(spokenText, proxyUrl, generation);
+            return;
+        }
+        speakLocally(spokenText, generation);
+    }
+
+    private void speakLocally(String spokenText, int generation) {
+        if (destroyed || generation != speechGeneration.get()) return;
+        if (!ttsReady || tts == null) {
+            speakingNow = false;
+            abandonTtsAudioFocus();
+            onSpeechFinished();
+            return;
+        }
         applyThemeVoiceProfile();
         requestTtsAudioFocus();
         speakingNow = true;
@@ -1339,35 +1378,164 @@ public class MainActivity extends Activity implements RecognitionListener {
         params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "jarvis_utt");
         int res = TextToSpeech.ERROR;
         try {
-            String spokenText = prepareSpeechText(text);
-            if (spokenText.isEmpty()) {
-                speakingNow = false;
-                abandonTtsAudioFocus();
-                onSpeechFinished();
-                return;
-            }
             res = tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params,
                     "jarvis_" + System.currentTimeMillis());
         } catch (Exception e) {
-            Log.w(TAG, "tts speak error", e);
+            Log.w(TAG, "local tts speak error", e);
         }
-
         if (res == TextToSpeech.ERROR) {
             speakingNow = false;
             abandonTtsAudioFocus();
             onSpeechFinished();
             return;
         }
-
-        long estMs = Math.max(2500L, Math.min(18000L, 1400L + text.length() * 85L));
+        long estMs = Math.max(2500L, Math.min(18000L, 1400L + spokenText.length() * 85L));
         ttsFallbackRunnable = () -> {
-            if (!destroyed && speakingNow) {
+            if (!destroyed && generation == speechGeneration.get() && speakingNow) {
                 speakingNow = false;
                 abandonTtsAudioFocus();
                 onSpeechFinished();
             }
         };
         main.postDelayed(ttsFallbackRunnable, estMs);
+    }
+
+    private void requestCloudTts(String text, String proxyUrl, int generation) {
+        new Thread(() -> {
+            File audioFile = null;
+            HttpURLConnection connection = null;
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("text", text);
+                String theme = prefs == null ? "red" : prefs.getString("theme", "red");
+                payload.put("character", "blue".equals(theme) ? "jarvis" : "ultron");
+
+                connection = (HttpURLConnection) new URL(proxyUrl).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(45000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Accept", "audio/mpeg");
+                byte[] requestBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(requestBytes.length);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(requestBytes);
+                    out.flush();
+                }
+
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) {
+                    InputStream errorStream = connection.getErrorStream();
+                    String errorText = "";
+                    if (errorStream != null) {
+                        try (BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(errorStream, StandardCharsets.UTF_8))) {
+                            String line;
+                            StringBuilder error = new StringBuilder();
+                            while ((line = reader.readLine()) != null) error.append(line);
+                            errorText = error.toString();
+                        }
+                    }
+                    throw new IllegalStateException("Cloud TTS HTTP " + status + ": " + errorText);
+                }
+
+                audioFile = File.createTempFile("jarvis_voice_", ".mp3", getCacheDir());
+                try (InputStream in = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(audioFile)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    long total = 0L;
+                    while ((count = in.read(buffer)) != -1) {
+                        total += count;
+                        if (total > 12L * 1024L * 1024L) {
+                            throw new IllegalStateException("TTS audio response is too large");
+                        }
+                        out.write(buffer, 0, count);
+                    }
+                    out.flush();
+                }
+                final File readyFile = audioFile;
+                main.post(() -> playCloudTtsFile(readyFile, text, generation));
+            } catch (Exception e) {
+                Log.w(TAG, "Cloud TTS failed; using device voice", e);
+                if (audioFile != null && audioFile.exists()) audioFile.delete();
+                main.post(() -> {
+                    if (!destroyed && generation == speechGeneration.get()) {
+                        speakLocally(text, generation);
+                    }
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "jarvis-cloud-tts").start();
+    }
+
+    private void playCloudTtsFile(File file, String spokenText, int generation) {
+        if (destroyed || generation != speechGeneration.get()) {
+            if (file != null) file.delete();
+            return;
+        }
+        releaseCloudTtsPlayer();
+        try {
+            cloudTtsFile = file;
+            cloudTtsPlayer = new MediaPlayer();
+            cloudTtsPlayer.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            cloudTtsPlayer.setDataSource(file.getAbsolutePath());
+            cloudTtsPlayer.setOnPreparedListener(player -> {
+                if (destroyed || generation != speechGeneration.get()) {
+                    releaseCloudTtsPlayer();
+                    return;
+                }
+                try {
+                    player.start();
+                } catch (Exception e) {
+                    Log.w(TAG, "Cloud TTS playback start failed", e);
+                    releaseCloudTtsPlayer();
+                    speakLocally(spokenText, generation);
+                }
+            });
+            cloudTtsPlayer.setOnCompletionListener(player -> {
+                releaseCloudTtsPlayer();
+                if (!destroyed && generation == speechGeneration.get()) {
+                    speakingNow = false;
+                    abandonTtsAudioFocus();
+                    onSpeechFinished();
+                }
+            });
+            cloudTtsPlayer.setOnErrorListener((player, what, extra) -> {
+                releaseCloudTtsPlayer();
+                if (!destroyed && generation == speechGeneration.get()) {
+                    speakLocally(spokenText, generation);
+                }
+                return true;
+            });
+            cloudTtsPlayer.prepareAsync();
+        } catch (Exception e) {
+            Log.w(TAG, "Cloud TTS player setup failed", e);
+            releaseCloudTtsPlayer();
+            if (!destroyed && generation == speechGeneration.get()) {
+                speakLocally(spokenText, generation);
+            }
+        }
+    }
+
+    private void releaseCloudTtsPlayer() {
+        if (cloudTtsPlayer != null) {
+            try { cloudTtsPlayer.setOnCompletionListener(null); } catch (Exception ignored) { }
+            try { cloudTtsPlayer.setOnErrorListener(null); } catch (Exception ignored) { }
+            try { cloudTtsPlayer.stop(); } catch (Exception ignored) { }
+            try { cloudTtsPlayer.reset(); } catch (Exception ignored) { }
+            try { cloudTtsPlayer.release(); } catch (Exception ignored) { }
+            cloudTtsPlayer = null;
+        }
+        if (cloudTtsFile != null) {
+            try { cloudTtsFile.delete(); } catch (Exception ignored) { }
+            cloudTtsFile = null;
+        }
     }
 
     private void say(String text) {
