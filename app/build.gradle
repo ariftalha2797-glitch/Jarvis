@@ -16,6 +16,11 @@ def escapedGeminiKey = rawGeminiKey.trim()
         .replace('"', '\\"')
 
 def rawGroqKey = System.getenv('GROQ_KEY') ?: localProps.getProperty('GROQ_KEY') ?: ''
+
+def rawAzureTtsProxyUrl = System.getenv('AZURE_TTS_PROXY_URL') ?: localProps.getProperty('AZURE_TTS_PROXY_URL') ?: ''
+def escapedAzureTtsProxyUrl = rawAzureTtsProxyUrl.trim()
+        .replace('\\', '\\\\')
+        .replace('\"', '\\\"')
 def escapedGroqKey = rawGroqKey.trim()
         .replace('\\', '\\\\')
         .replace('"', '\\"')
@@ -33,6 +38,7 @@ android {
 
         buildConfigField 'String', 'GEMINI_KEY', '"' + escapedGeminiKey + '"'
         buildConfigField 'String', 'GROQ_KEY', '"' + escapedGroqKey + '"'
+        buildConfigField 'String', 'AZURE_TTS_PROXY_URL', '"' + escapedAzureTtsProxyUrl + '"'
     }
 
     buildFeatures {
