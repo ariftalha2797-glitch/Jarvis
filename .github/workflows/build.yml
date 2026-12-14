@@ -39,6 +39,7 @@ jobs:
         env:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           GROQ_KEY: ${{ secrets.GROQ_KEY }}
+          AZURE_TTS_PROXY_URL: ${{ vars.AZURE_TTS_PROXY_URL }}
         run: gradle assembleDebug --stacktrace
 
       - name: Upload build artifacts
