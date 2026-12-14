@@ -738,30 +738,31 @@ public class MainActivity extends Activity implements RecognitionListener {
         C_MUTED = withAlpha(C_RED_SOFT, 0xCC);
     }
 
-    // JARVIS ve ULTRON için aynı kaliteli Türkçe erkek sesini temel al;
-    // karakter farkını perde ve konuşma hızıyla oluştur. Kullanıcının elle
-    // seçtiği ses varsa ona öncelik ver.
+    // Her karakterin rengine göre ses cinsiyeti ve konuşma karakteri.
+    // Android TTS her cihazda aynı ses paketlerini sunmadığı için önce
+    // isimden cinsiyet eşleşmesi aranır; bulunamazsa perde profili uygulanır.
     private static void applyCharacterVoiceProfile(TextToSpeech engine, String theme,
                                                     SharedPreferences settings) {
         if (engine == null) return;
         try {
-            String safeTheme = theme == null ? "red" : theme;
-            List<Voice> turkishVoices = new ArrayList<>();
+            String key = theme == null ? "red" : theme.toLowerCase(Locale.US);
+            boolean female = "purple".equals(key) || "pink".equals(key)
+                    || "cyan".equals(key);
+            List<Voice> voices = new ArrayList<>();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                Set<Voice> allVoices = engine.getVoices();
-                if (allVoices != null) {
-                    for (Voice voice : allVoices) {
+                Set<Voice> available = engine.getVoices();
+                if (available != null) {
+                    for (Voice voice : available) {
                         if (voice != null && voice.getLocale() != null
                                 && "tr".equalsIgnoreCase(voice.getLocale().getLanguage())) {
-                            turkishVoices.add(voice);
+                            voices.add(voice);
                         }
                     }
                 }
             }
 
-            // Önce çevrimdışı, yüksek kaliteli ve düşük gecikmeli sesleri sırala.
-            java.util.Collections.sort(turkishVoices, (a, b) -> {
+            java.util.Collections.sort(voices, (a, b) -> {
                 if (a.isNetworkConnectionRequired() != b.isNetworkConnectionRequired()) {
                     return a.isNetworkConnectionRequired() ? 1 : -1;
                 }
@@ -772,65 +773,73 @@ public class MainActivity extends Activity implements RecognitionListener {
                 return a.getName().compareToIgnoreCase(b.getName());
             });
 
+            String gender = female ? "female" : "male";
             String savedName = settings == null ? "" :
-                    settings.getString("tts_voice_" + safeTheme, "");
+                    settings.getString("tts_voice_" + key, "");
             Voice chosen = null;
 
-            // Karakter için kullanıcı tarafından seçilmiş ses, otomatik seçimden üstündür.
+            // Önce karaktere özel kayıtlı sesin cinsiyetini doğrula.
             if (!savedName.isEmpty()) {
-                for (Voice voice : turkishVoices) {
-                    if (savedName.equals(voice.getName())) {
+                for (Voice voice : voices) {
+                    if (savedName.equals(voice.getName())
+                            && isVoiceGender(voice, female)) {
                         chosen = voice;
                         break;
                     }
                 }
             }
 
-            if (chosen == null && !turkishVoices.isEmpty()) {
-                // Android ses adlarında cinsiyet bilgisi varsa JARVIS ve ULTRON
-                // için erkek sesi tercih et. Böyle bir ses yoksa en iyi Türkçe
-                // motor sesini kullan; rastgele başka karakter sesi seçme.
-                if ("red".equals(safeTheme) || "blue".equals(safeTheme)) {
-                    for (Voice voice : turkishVoices) {
-                        String name = voice.getName().toLowerCase(Locale.US);
-                        if (name.contains("male") || name.contains("masculine")
-                                || name.contains("erkek") || name.contains("man")) {
-                            chosen = voice;
-                            break;
-                        }
+            // Sonra cihazdaki Türkçe kadın/erkek ses paketini bul.
+            if (chosen == null) {
+                for (Voice voice : voices) {
+                    if (isVoiceGender(voice, female)) {
+                        chosen = voice;
+                        break;
                     }
                 }
-                if (chosen == null) chosen = turkishVoices.get(0);
             }
 
+            // Cihazda yalnızca tek cinsiyette Türkçe ses varsa onu kullan;
+            // perde ayarıyla karakterin ses karakterini ayır.
+            if (chosen == null && !voices.isEmpty()) chosen = voices.get(0);
             if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 engine.setVoice(chosen);
             }
 
-            // ULTRON: belirgin biçimde tok, yavaş ve kontrollü.
-            // JARVIS: dengeli, olgun, sakin ve net.
-            float pitch = 1.0f;
+            float pitch = female ? 1.16f : 0.92f;
             float rate = 1.0f;
-            if ("red".equals(safeTheme)) { pitch = 0.78f; rate = 0.88f; }
-            else if ("blue".equals(safeTheme)) { pitch = 0.94f; rate = 0.98f; }
-            else if ("purple".equals(safeTheme)) { pitch = 1.08f; rate = 0.98f; }
-            else if ("green".equals(safeTheme)) { pitch = 1.04f; rate = 1.00f; }
-            else if ("cyan".equals(safeTheme)) { pitch = 1.10f; rate = 1.08f; }
-            else if ("orange".equals(safeTheme)) { pitch = 0.96f; rate = 1.02f; }
-            else if ("gold".equals(safeTheme)) { pitch = 0.90f; rate = 0.96f; }
-            else if ("pink".equals(safeTheme)) { pitch = 1.12f; rate = 1.00f; }
-            else if ("white".equals(safeTheme)) { pitch = 0.96f; rate = 0.98f; }
-            else if ("black".equals(safeTheme)) { pitch = 0.82f; rate = 0.88f; }
+            if ("red".equals(key)) { pitch = 0.76f; rate = 0.88f; }       // ULTRON
+            else if ("blue".equals(key)) { pitch = 0.94f; rate = 0.98f; } // JARVIS
+            else if ("green".equals(key)) { pitch = 0.98f; rate = 0.98f; } // VISION
+            else if ("purple".equals(key)) { pitch = 1.18f; rate = 0.98f; } // WANDA
+            else if ("cyan".equals(key)) { pitch = 1.14f; rate = 1.04f; } // FRIDAY
+            else if ("pink".equals(key)) { pitch = 1.20f; rate = 1.00f; }
+            else if ("orange".equals(key)) { pitch = 0.98f; rate = 1.02f; }
+            else if ("gold".equals(key)) { pitch = 0.90f; rate = 0.96f; }
+            else if ("white".equals(key)) { pitch = 1.08f; rate = 0.98f; }
+            else if ("black".equals(key)) { pitch = 0.80f; rate = 0.88f; } // SHADOW
 
             engine.setPitch(pitch);
             engine.setSpeechRate(rate);
         } catch (Exception e) {
-            Log.w(TAG, "Karakter TTS profili uygulanamadı", e);
+            Log.w(TAG, "Karakter ses profili uygulanamadı", e);
             try {
                 engine.setPitch(1.0f);
                 engine.setSpeechRate(1.0f);
             } catch (Exception ignored) { }
         }
+    }
+
+    private static boolean isVoiceGender(Voice voice, boolean female) {
+        if (voice == null || voice.getName() == null) return false;
+        String name = voice.getName().toLowerCase(Locale.US);
+        if (female) {
+            return name.contains("female") || name.contains("feminine")
+                    || name.contains("woman") || name.contains("girl")
+                    || name.contains("kadın") || name.contains("kadin");
+        }
+        return name.contains("male") || name.contains("masculine")
+                || name.contains("man") || name.contains("erkek");
     }
 
     private void applyThemeVoiceProfile() {
@@ -4368,8 +4377,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         private void drawPlatform(GL10 gl, long elapsed) {
-            // Platform halkaları sabit: dönüş animasyonu tamamen kapalı.
-            float spin = 0f;
+            // Hologram platform halkaları yavaş ve sürekli döner.
+            float spin = (elapsed % 8000L) * 0.045f;
             gl.glPushMatrix();
             gl.glTranslatef(0f, -1.55f, 0f);
             gl.glRotatef(spin, 0f, 1f, 0f);
