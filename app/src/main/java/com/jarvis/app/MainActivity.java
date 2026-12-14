@@ -3941,6 +3941,9 @@ public class MainActivity extends Activity implements RecognitionListener {
         ReactorView(Activity context) {
             super(context);
             setEGLContextClientVersion(1);
+            setEGLConfigChooser(8, 8, 8, 8, 16, 0);
+            getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+            setZOrderMediaOverlay(true);
             setRenderer(this);
             setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
             setPreserveEGLContextOnPause(true);
@@ -3949,7 +3952,7 @@ public class MainActivity extends Activity implements RecognitionListener {
         public void setState(int value) { state = value; }
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-            gl.glClearColor(0.008f, 0.010f, 0.018f, 1f);
+            gl.glClearColor(0f, 0f, 0f, 0f);
             gl.glEnable(GL10.GL_DEPTH_TEST);
             gl.glDepthFunc(GL10.GL_LEQUAL);
             gl.glEnable(GL10.GL_BLEND);
@@ -4101,23 +4104,13 @@ public class MainActivity extends Activity implements RecognitionListener {
             float beat = 0.5f + 0.5f * (float)Math.sin(t * (redMode ? 4.8f : 2.0f));
             float breathe = 1f + 0.035f * (float)Math.sin(t * (whiteMode ? 1.2f : 2.1f));
 
-            // Derinlikte dağıtılmış yıldız/veri parçacıkları.
-            float[] stars = new float[112 * 3];
-            for (int i = 0; i < 112; i++) {
-                double a = i * 2.399963229728653;
-                float radius = 2.0f + ((i * 29) % 100) / 100f * 1.15f;
-                stars[i * 3] = (float)Math.cos(a) * radius;
-                stars[i * 3 + 1] = (float)Math.sin(a * 1.7) * 1.45f;
-                stars[i * 3 + 2] = (float)Math.sin(a) * radius * 0.42f;
-            }
-            gl.glColor4f(cr, cg, cb, 0.42f);
-            gl.glPointSize(2.0f);
-            drawLines(gl, stars, GL10.GL_POINTS, 112);
+            // Arka plan parçacıkları kaldırıldı; yalnızca reaktör görünür.
 
             gl.glPushMatrix();
             // Levitasyon ve kamera açısı reaktöre hacim kazandırır.
             float bob = (float)Math.sin(t * 0.8f) * 0.045f;
             gl.glTranslatef(0f, bob, 0f);
+            gl.glScalef(1.30f, 1.30f, 1.30f);
             gl.glRotatef(-18f, 1f, 0f, 0f);
             gl.glRotatef(t * (blackMode ? -10f : 13f), 0f, 1f, 0f);
 
