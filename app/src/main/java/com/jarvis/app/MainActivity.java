@@ -792,7 +792,7 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             }
 
-            // Cihazda cinsiyeti isimden anlaşılabilen uygun Türkçe sesi seç.
+            // Önce açık cinsiyet etiketi taşıyan sesi ara.
             if (chosen == null) {
                 for (Voice voice : voices) {
                     if (isVoiceGender(voice, female)) {
@@ -802,18 +802,33 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
             }
 
-            // Ses motoru cinsiyet etiketi vermiyorsa cihazın varsayılan Türkçe
-            // sesini koru; karakter ayrımını aşağıdaki profil ayarları yapar.
+            // Bazı Android TTS motorları sesin cinsiyetini etiketlemez.
+            // JARVIS/ULTRON için açıkça kadın olarak işaretlenmemiş Türkçe
+            // seslerden birini seç; böylece genel varsayılan kadın sesi
+            // karakter sesini ezemez.
+            if (chosen == null && !female) {
+                for (Voice voice : voices) {
+                    if (!isVoiceGender(voice, true)) {
+                        chosen = voice;
+                        break;
+                    }
+                }
+            }
+
             if (chosen != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                engine.setVoice(chosen);
+                int voiceResult = engine.setVoice(chosen);
+                Log.i(TAG, "Karakter " + key + " TTS sesi: " + chosen.getName()
+                        + " (sonuç=" + voiceResult + ")");
+            } else {
+                Log.w(TAG, "Karakter " + key + " için uygun Türkçe ses bulunamadı; motorun varsayılan sesi kullanılacak.");
             }
 
             float pitch = 1.0f;
             float rate = 1.0f;
-            if ("red".equals(key)) {             // ULTRON: daha pes ve ağır
-                pitch = 0.76f; rate = 0.90f;
-            } else if ("blue".equals(key)) {     // JARVIS: tok, sakin ve net
-                pitch = 0.94f; rate = 0.98f;
+            if ("red".equals(key)) {             // ULTRON: belirgin pes ve ağır
+                pitch = 0.68f; rate = 0.88f;
+            } else if ("blue".equals(key)) {     // JARVIS: olgun, tok ve kontrollü
+                pitch = 0.86f; rate = 0.95f;
             } else if ("green".equals(key)) { pitch = 0.98f; rate = 0.98f; }
             else if ("purple".equals(key)) { pitch = 1.12f; rate = 0.98f; }
             else if ("cyan".equals(key)) { pitch = 1.10f; rate = 1.02f; }
@@ -950,8 +965,11 @@ public class MainActivity extends Activity implements RecognitionListener {
             if (available.get(i).getName().equals(selected)) checked = i;
         }
         String character = getCharacterName();
+        boolean maleCharacter = "blue".equals(theme) || "red".equals(theme);
         new AlertDialog.Builder(this).setTitle(character + " · TÜRKÇE SES")
-                .setMessage("Bu seçim yalnızca mevcut karakterin rengine kaydedilir.")
+                .setMessage(maleCharacter
+                        ? "JARVIS ve ULTRON için erkek Türkçe ses seçin. Listede cinsiyet etiketi yoksa sesi dinleyerek doğrulayın. Seçim yalnızca bu karaktere kaydedilir."
+                        : "Bu seçim yalnızca mevcut karakterin rengine kaydedilir.")
                 .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, which) -> {
                     Voice chosen = available.get(which);
                     prefs.edit().putString(voiceKey, chosen.getName()).apply();
@@ -1240,16 +1258,8 @@ public class MainActivity extends Activity implements RecognitionListener {
                 }
                 tts.setSpeechRate(1.05f);
                 tts.setPitch(1.0f);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    String savedVoice = prefs.getString("tts_voice", "");
-                    if (!savedVoice.isEmpty()) {
-                        try {
-                            for (Voice voice : tts.getVoices()) {
-                                if (savedVoice.equals(voice.getName())) { tts.setVoice(voice); break; }
-                            }
-                        } catch (Exception ignored) { }
-                    }
-                }
+                // Karaktere özel ses seçimi applyThemeVoiceProfile() içinde yapılır.
+                // Genel kayıtlı sesin karakter sesini ezmesine izin verme.
                 ttsReady = !(r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED);
                 applyThemeVoiceProfile();
                 main.postDelayed(() -> {
