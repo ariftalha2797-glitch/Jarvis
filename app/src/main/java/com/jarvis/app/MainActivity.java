@@ -4366,7 +4366,8 @@ public class MainActivity extends Activity implements RecognitionListener {
         }
 
         private void drawPlatform(GL10 gl, long elapsed) {
-            float spin = (elapsed % 8000L) * 0.045f;
+            // Platform halkaları sabit: dönüş animasyonu tamamen kapalı.
+            float spin = 0f;
             gl.glPushMatrix();
             gl.glTranslatef(0f, -1.55f, 0f);
             gl.glRotatef(spin, 0f, 1f, 0f);
