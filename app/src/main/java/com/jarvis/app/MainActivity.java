@@ -4073,15 +4073,131 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
             gl.glMatrixMode(GL10.GL_MODELVIEW);
             gl.glLoadIdentity();
-            gl.glTranslatef(0f, -0.12f, -6.6f);
-            gl.glRotatef(6f, 1f, 0f, 0f);
-            drawPlatform(gl, elapsed);
+            gl.glTranslatef(0f, 0f, -8.2f);
+            gl.glRotatef(-17f, 1f, 0f, 0f);
+            gl.glRotatef((elapsed % 60000L) * 0.0018f, 0f, 1f, 0f);
+            drawSolarSystem(gl, elapsed);
+        }
+
+        // Nokta-çizgi ağıyla oluşturulmuş, sürekli hareket eden holografik Güneş Sistemi.
+        private void drawSolarSystem(GL10 gl, long elapsed) {
+            gl.glDisable(GL10.GL_LIGHTING);
+            gl.glDisable(GL10.GL_CULL_FACE);
+            gl.glEnable(GL10.GL_BLEND);
+            gl.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE_MINUS_SRC_ALPHA);
+
+            // Derinlik hissi veren sabit yıldız noktaları.
+            float[] stars = new float[150 * 3];
+            for (int i = 0; i < 150; i++) {
+                double a = i * 2.399963229728653;
+                double z = ((i * 37) % 101) / 100.0;
+                double radius = 3.0 + ((i * 17) % 90) / 100.0;
+                stars[i * 3] = (float)(Math.cos(a) * radius);
+                stars[i * 3 + 1] = (float)((z - 0.5) * 4.8);
+                stars[i * 3 + 2] = (float)(Math.sin(a) * radius * 0.55);
+            }
+            gl.glColor4f(0.40f, 0.62f, 0.90f, 0.52f);
+            gl.glPointSize(2f);
+            drawLines(gl, stars, GL10.GL_POINTS, 150);
+
+            // Güneş çevresindeki ince, kesintisiz yörünge çizgileri.
+            float[] orbitRadii = {0.48f, 0.72f, 0.99f, 1.29f, 1.68f, 2.06f};
+            for (int i = 0; i < orbitRadii.length; i++) {
+                float[] orbit = new float[96 * 3];
+                for (int p = 0; p < 96; p++) {
+                    double a = Math.PI * 2.0 * p / 96.0;
+                    orbit[p * 3] = (float)Math.cos(a) * orbitRadii[i];
+                    orbit[p * 3 + 1] = 0f;
+                    orbit[p * 3 + 2] = (float)Math.sin(a) * orbitRadii[i] * 0.58f;
+                }
+                gl.glColor4f(0.24f, 0.58f, 0.88f, 0.32f);
+                gl.glLineWidth(1f);
+                drawLines(gl, orbit, GL10.GL_LINE_LOOP, 96);
+            }
+
+            // Güneş: yoğun altın renkli düğümler ve onları birleştiren ağ.
             gl.glPushMatrix();
-            float bob = (float)Math.sin(elapsed / 620.0) * 0.045f;
-            gl.glTranslatef(0f, bob, 0f);
-            gl.glRotatef(rotation, 0f, 1f, 0f);
-            rotation += state == 1 ? 0.48f : 0.19f;
-            drawHero(gl, elapsed);
+            float sunPulse = 1f + (float)Math.sin(elapsed / 430.0) * 0.045f;
+            gl.glScalef(sunPulse, sunPulse, sunPulse);
+            drawHoloSphere(gl, 0.235f, 0xFFFFB43B, elapsed * 0.018f, 12, 18);
+            gl.glPopMatrix();
+
+            int[] colors = {0xFFB9A18A, 0xFFE4B66A, 0xFF55B9FF, 0xFFFF765A, 0xFFD8B28B, 0xFFE6D5B5};
+            float[] sizes = {0.045f, 0.067f, 0.078f, 0.060f, 0.155f, 0.128f};
+            float[] speeds = {1.25f, 0.92f, 0.70f, 0.52f, 0.23f, 0.17f};
+            for (int i = 0; i < orbitRadii.length; i++) {
+                double angle = elapsed * 0.00022 * speeds[i] + i * 1.17;
+                float x = (float)Math.cos(angle) * orbitRadii[i];
+                float z = (float)Math.sin(angle) * orbitRadii[i] * 0.58f;
+                float y = (float)Math.sin(angle * 0.7 + i) * 0.035f;
+                gl.glPushMatrix();
+                gl.glTranslatef(x, y, z);
+                float spin = (elapsed * speeds[i] * 0.025f) % 360f;
+                drawHoloSphere(gl, sizes[i], colors[i], spin, 7, 11);
+                // Gezegenin arkasında kısa bir veri izi.
+                gl.glColor4f(((colors[i] >> 16) & 255) / 255f,
+                        ((colors[i] >> 8) & 255) / 255f,
+                        (colors[i] & 255) / 255f, 0.48f);
+                float[] trail = {-0.10f, 0f, -0.025f, -0.22f, 0f, -0.055f};
+                gl.glLineWidth(1.2f);
+                drawLines(gl, trail, GL10.GL_LINES, 2);
+                gl.glPopMatrix();
+            }
+
+            // Güneşten dış yörüngelere uzanan çok ince veri bağlantıları.
+            float[] links = {
+                0f, 0f, 0f, 0.48f, 0f, 0f,
+                0f, 0f, 0f, -0.72f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0.99f,
+                0f, 0f, 0f, 0f, 0f, -1.29f
+            };
+            gl.glColor4f(0.30f, 0.68f, 1f, 0.16f);
+            drawLines(gl, links, GL10.GL_LINES, 8);
+            gl.glEnable(GL10.GL_CULL_FACE);
+            gl.glEnable(GL10.GL_LIGHTING);
+        }
+
+        // Küresel yüzey, yalnızca parlak düğümler ve bağlantı çizgilerinden oluşur.
+        private void drawHoloSphere(GL10 gl, float radius, int color, float spin,
+                                   int latitudeCount, int longitudeCount) {
+            gl.glPushMatrix();
+            gl.glRotatef(spin, 0f, 1f, 0f);
+            float red = ((color >> 16) & 255) / 255f;
+            float green = ((color >> 8) & 255) / 255f;
+            float blue = (color & 255) / 255f;
+            float[] points = new float[(latitudeCount + 1) * longitudeCount * 3];
+            int index = 0;
+            for (int lat = 0; lat <= latitudeCount; lat++) {
+                double phi = Math.PI * lat / latitudeCount;
+                for (int lon = 0; lon < longitudeCount; lon++) {
+                    double theta = Math.PI * 2.0 * lon / longitudeCount;
+                    points[index++] = (float)(Math.sin(phi) * Math.cos(theta)) * radius;
+                    points[index++] = (float)Math.cos(phi) * radius;
+                    points[index++] = (float)(Math.sin(phi) * Math.sin(theta)) * radius;
+                }
+            }
+            float[] edges = new float[latitudeCount * longitudeCount * 6 + (latitudeCount + 1) * longitudeCount * 6];
+            int e = 0;
+            for (int lat = 0; lat <= latitudeCount; lat++) {
+                for (int lon = 0; lon < longitudeCount; lon++) {
+                    int a = (lat * longitudeCount + lon) * 3;
+                    int b = (lat * longitudeCount + (lon + 1) % longitudeCount) * 3;
+                    edges[e++] = points[a]; edges[e++] = points[a + 1]; edges[e++] = points[a + 2];
+                    edges[e++] = points[b]; edges[e++] = points[b + 1]; edges[e++] = points[b + 2];
+                    if (lat < latitudeCount) {
+                        int c = ((lat + 1) * longitudeCount + lon) * 3;
+                        edges[e++] = points[a]; edges[e++] = points[a + 1]; edges[e++] = points[a + 2];
+                        edges[e++] = points[c]; edges[e++] = points[c + 1]; edges[e++] = points[c + 2];
+                    }
+                }
+            }
+            gl.glColor4f(red, green, blue, 0.78f);
+            gl.glLineWidth(1f);
+            drawLines(gl, edges, GL10.GL_LINES, e / 3);
+            gl.glColor4f(Math.min(1f, red + 0.22f), Math.min(1f, green + 0.22f),
+                    Math.min(1f, blue + 0.22f), 0.98f);
+            gl.glPointSize(radius > 0.1f ? 3f : 2.4f);
+            drawLines(gl, points, GL10.GL_POINTS, points.length / 3);
             gl.glPopMatrix();
         }
 
