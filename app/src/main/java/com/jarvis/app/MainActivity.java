@@ -4073,6 +4073,15 @@ public class MainActivity extends Activity implements RecognitionListener {
             glow = themeColor(theme);
             long elapsed = System.currentTimeMillis() - startedAt;
             pulse = (float)Math.sin(elapsed / (state == 1 ? 145.0 : 420.0));
+            // Sahnenin zemini de arayüzün aktif tema arka planını kullanır.
+            // Böylece animasyon alanında sabit siyah bir dikdörtgen görünmez.
+            int bg = C_BG;
+            gl.glClearColor(
+                    ((bg >> 16) & 0xFF) / 255f,
+                    ((bg >> 8) & 0xFF) / 255f,
+                    (bg & 0xFF) / 255f,
+                    1f
+            );
             gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
             gl.glMatrixMode(GL10.GL_MODELVIEW);
             gl.glLoadIdentity();
