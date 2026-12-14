@@ -4076,7 +4076,180 @@ public class MainActivity extends Activity implements RecognitionListener {
             gl.glTranslatef(0f, 0f, -8.2f);
             gl.glRotatef(-17f, 1f, 0f, 0f);
             gl.glRotatef((elapsed % 60000L) * 0.0018f, 0f, 1f, 0f);
-            drawSolarSystem(gl, elapsed);
+            drawReactor(gl, elapsed);
+        }
+
+        // Büyük, çok katmanlı ve 3B holografik enerji reaktörü.
+        // Her tema kendi hareket karakterini kullanır; renk SharedPreferences'tan canlı okunur.
+        private void drawReactor(GL10 gl, long elapsed) {
+            gl.glDisable(GL10.GL_LIGHTING);
+            gl.glDisable(GL10.GL_CULL_FACE);
+            gl.glEnable(GL10.GL_BLEND);
+            gl.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE);
+            gl.glDepthMask(false);
+
+            float cr = ((glow >> 16) & 255) / 255f;
+            float cg = ((glow >> 8) & 255) / 255f;
+            float cb = (glow & 255) / 255f;
+            boolean redMode = "red".equals(activeTheme);
+            boolean blueMode = "blue".equals(activeTheme);
+            boolean greenMode = "green".equals(activeTheme);
+            boolean whiteMode = "white".equals(activeTheme);
+            boolean blackMode = "black".equals(activeTheme);
+            float speed = redMode ? 1.75f : greenMode ? 0.72f : blackMode ? 0.48f : 1.0f;
+            float t = elapsed * 0.001f * speed;
+            float beat = 0.5f + 0.5f * (float)Math.sin(t * (redMode ? 4.8f : 2.0f));
+            float breathe = 1f + 0.035f * (float)Math.sin(t * (whiteMode ? 1.2f : 2.1f));
+
+            // Derinlikte dağıtılmış yıldız/veri parçacıkları.
+            float[] stars = new float[112 * 3];
+            for (int i = 0; i < 112; i++) {
+                double a = i * 2.399963229728653;
+                float radius = 2.0f + ((i * 29) % 100) / 100f * 1.15f;
+                stars[i * 3] = (float)Math.cos(a) * radius;
+                stars[i * 3 + 1] = (float)Math.sin(a * 1.7) * 1.45f;
+                stars[i * 3 + 2] = (float)Math.sin(a) * radius * 0.42f;
+            }
+            gl.glColor4f(cr, cg, cb, 0.42f);
+            gl.glPointSize(2.0f);
+            drawLines(gl, stars, GL10.GL_POINTS, 112);
+
+            gl.glPushMatrix();
+            // Levitasyon ve kamera açısı reaktöre hacim kazandırır.
+            float bob = (float)Math.sin(t * 0.8f) * 0.045f;
+            gl.glTranslatef(0f, bob, 0f);
+            gl.glRotatef(-18f, 1f, 0f, 0f);
+            gl.glRotatef(t * (blackMode ? -10f : 13f), 0f, 1f, 0f);
+
+            // Dış enerji çemberleri: farklı düzlemlerde dönen üç boyutlu halkalar.
+            drawReactorRing(gl, 1.62f, 0.60f, 8f, -t * 13f, 0.30f, 112, cr, cg, cb);
+            drawReactorRing(gl, 1.43f, 0.68f, -22f, t * (redMode ? 74f : 31f), 0.62f, 112, cr, cg, cb);
+            drawReactorRing(gl, 1.22f, 0.76f, 31f, -t * (greenMode ? 88f : 24f), 0.72f, 96, cr, cg, cb);
+            drawReactorRing(gl, 0.98f, 0.82f, 4f, t * (whiteMode ? 18f : 43f), 0.88f, 96,
+                    Math.min(1f, cr + 0.12f), Math.min(1f, cg + 0.12f), Math.min(1f, cb + 0.12f));
+
+            // İçteki ince teknik halkalar ve merkez bağlantıları.
+            drawReactorRing(gl, 0.73f * breathe, 0.90f, 58f, -t * 58f, 0.95f, 80, cr, cg, cb);
+            drawReactorRing(gl, 0.56f * breathe, 1.0f, -12f, t * 67f, 0.72f, 72, cr, cg, cb);
+
+            // Merkez enerji çekirdeği: nokta ağı küre ve parlayan iç katman.
+            float core = (redMode ? 0.24f : 0.205f) * (1f + beat * 0.10f);
+            drawHoloSphere(gl, core, glow, t * 42f, 16, 24);
+            drawHoloSphere(gl, core * 0.58f, 0xFFFFFFFF, -t * 58f, 10, 16);
+
+            // Her moda özel hareket: Ultron'da darbe, taramada radar, beyazda genişleme,
+            // gölgede ters akış; JARVIS'te dengeli veri akışı.
+            if (greenMode) {
+                float scanAngle = (elapsed % 2600L) * (360f / 2600f);
+                gl.glPushMatrix();
+                gl.glRotatef(scanAngle, 0f, 0f, 1f);
+                float[] scan = {0f, 0f, 0.10f, 1.48f, 0f, 0.10f};
+                gl.glColor4f(cr, cg, cb, 0.92f);
+                gl.glLineWidth(2.4f);
+                drawLines(gl, scan, GL10.GL_LINES, 2);
+                gl.glPopMatrix();
+            } else if (redMode) {
+                float burst = 1.02f + beat * 0.28f;
+                drawReactorRing(gl, burst, 0.74f, 0f, t * 115f, 0.90f, 72, cr, cg, cb);
+                float[] spikes = new float[24 * 6];
+                for (int i = 0; i < 24; i++) {
+                    double a = Math.PI * 2 * i / 24.0 + t * 0.7;
+                    int p = i * 6;
+                    spikes[p] = (float)Math.cos(a) * 0.62f;
+                    spikes[p + 1] = (float)Math.sin(a) * 0.62f;
+                    spikes[p + 2] = 0.02f;
+                    spikes[p + 3] = (float)Math.cos(a) * (1.0f + beat * 0.30f);
+                    spikes[p + 4] = (float)Math.sin(a) * (1.0f + beat * 0.30f);
+                    spikes[p + 5] = 0.02f;
+                }
+                gl.glColor4f(cr, cg * 0.55f, cb * 0.55f, 0.78f);
+                gl.glLineWidth(1.4f);
+                drawLines(gl, spikes, GL10.GL_LINES, 48);
+            } else if (whiteMode) {
+                float expansion = 1.0f + 0.12f * (float)Math.sin(t * 1.15f);
+                drawReactorRing(gl, 1.78f * expansion, 0.52f, 18f, -t * 8f, 0.48f, 128,
+                        1f, 1f, 1f);
+            } else if (blackMode) {
+                drawReactorRing(gl, 1.05f + beat * 0.22f, 0.78f, 74f, -t * 96f, 0.54f, 88,
+                        cr * 0.72f, cg * 0.72f, cb * 0.72f);
+            } else {
+                // JARVIS: çekirdeğe bağlanan sakin, senkronize veri ışınları.
+                float[] links = new float[16 * 6];
+                for (int i = 0; i < 16; i++) {
+                    double a = Math.PI * 2 * i / 16.0 + t * 0.35;
+                    int p = i * 6;
+                    links[p] = (float)Math.cos(a) * 0.48f;
+                    links[p + 1] = (float)Math.sin(a) * 0.48f;
+                    links[p + 2] = 0f;
+                    links[p + 3] = (float)Math.cos(a) * 1.18f;
+                    links[p + 4] = (float)Math.sin(a) * 1.18f;
+                    links[p + 5] = 0f;
+                }
+                gl.glColor4f(cr, cg, cb, 0.52f);
+                gl.glLineWidth(1.1f);
+                drawLines(gl, links, GL10.GL_LINES, 32);
+            }
+
+            // Eşit aralıklı düğümler; dış halkaya ince çizgilerle bağlanır.
+            float[] nodes = new float[32 * 3];
+            float[] spokes = new float[32 * 6];
+            for (int i = 0; i < 32; i++) {
+                double a = Math.PI * 2 * i / 32.0 + t * (greenMode ? 0.24 : 0.12);
+                float x = (float)Math.cos(a);
+                float y = (float)Math.sin(a) * 0.72f;
+                nodes[i * 3] = x * 1.43f;
+                nodes[i * 3 + 1] = y * 1.43f;
+                nodes[i * 3 + 2] = 0.035f;
+                int p = i * 6;
+                spokes[p] = x * 0.74f;
+                spokes[p + 1] = y * 0.74f;
+                spokes[p + 2] = 0f;
+                spokes[p + 3] = x * 1.43f;
+                spokes[p + 4] = y * 1.43f;
+                spokes[p + 5] = 0.035f;
+            }
+            gl.glColor4f(cr, cg, cb, 0.34f);
+            gl.glLineWidth(0.8f);
+            drawLines(gl, spokes, GL10.GL_LINES, 64);
+            gl.glColor4f(1f, 1f, 1f, 0.86f);
+            gl.glPointSize(3.4f);
+            drawLines(gl, nodes, GL10.GL_POINTS, 32);
+
+            gl.glPopMatrix();
+            gl.glDepthMask(true);
+            gl.glEnable(GL10.GL_CULL_FACE);
+            gl.glEnable(GL10.GL_LIGHTING);
+            gl.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        private void drawReactorRing(GL10 gl, float radius, float yScale, float tilt,
+                                     float spin, float alpha, int count,
+                                     float r, float g, float b) {
+            gl.glPushMatrix();
+            gl.glRotatef(tilt, 1f, 0f, 0f);
+            gl.glRotatef(spin, 0f, 1f, 0f);
+            float[] ring = new float[count * 3];
+            float[] dots = new float[count * 3];
+            for (int i = 0; i < count; i++) {
+                double a = Math.PI * 2.0 * i / count;
+                float x = (float)Math.cos(a) * radius;
+                float y = (float)Math.sin(a) * radius * yScale;
+                float z = (float)Math.sin(a * 2.0) * 0.025f;
+                ring[i * 3] = x;
+                ring[i * 3 + 1] = y;
+                ring[i * 3 + 2] = z;
+                dots[i * 3] = x;
+                dots[i * 3 + 1] = y;
+                dots[i * 3 + 2] = z + 0.012f;
+            }
+            gl.glColor4f(r, g, b, alpha);
+            gl.glLineWidth(1.35f);
+            drawLines(gl, ring, GL10.GL_LINE_LOOP, count);
+            gl.glColor4f(Math.min(1f, r + 0.24f), Math.min(1f, g + 0.24f),
+                    Math.min(1f, b + 0.24f), Math.min(1f, alpha + 0.12f));
+            gl.glPointSize(2.1f);
+            drawLines(gl, dots, GL10.GL_POINTS, count);
+            gl.glPopMatrix();
         }
 
         // Nokta-çizgi ağıyla oluşturulmuş, sürekli hareket eden holografik Güneş Sistemi.
